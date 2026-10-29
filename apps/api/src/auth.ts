@@ -34,7 +34,7 @@ export function requireRole(db: DatabaseSync, role: Role | "any") {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = authenticate(db, request);
     if (!principal) return reply.code(401).send({ error: "missing or invalid bearer token" });
-    if (role !== "any" && principal.role !== role) return reply.code(403).send({ error: `requires a ${role} key` });
+    if (role !== "any" && principal.role !== role && !(role === "client" && principal.role === "developer" && request.supabasePrincipal)) return reply.code(403).send({ error: `requires a ${role} key` });
     request.principal = principal;
   };
 }

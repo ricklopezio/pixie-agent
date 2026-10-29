@@ -36,6 +36,12 @@ bootstrap(
   portalOrigin
 );
 
+// Explicit customer-owned Browserbase context import for deployment migration.
+if (env.PIXIE_LEMONADE_CONTEXT_ID) {
+  db.prepare(`INSERT OR IGNORE INTO accounts (id,tenant_id,name,portal_origin,provider,environment,auth_required_signals,created_at) VALUES ('acct_lemonade','tenant_demo','Lemonade renters insurance','https://www.lemonade.com/login#email','browserbase','production',?,?)`).run(JSON.stringify([{kind:'urlMatches',pattern:'/login'}]),new Date().toISOString());
+  db.prepare(`INSERT OR IGNORE INTO connections (id,account_id,environment,provider,state,context_id,context_status) VALUES ('lemonade-production','acct_lemonade','production','browserbase','connected',?,'active')`).run(env.PIXIE_LEMONADE_CONTEXT_ID);
+}
+
 // One dedicated Chrome profile per account under browser-data/<accountId> (plus one for the Studio recorder);
 // GATEWAY_CDP_URL collapses them onto a single external browser for development only.
 const browsers = new BrowserPool({

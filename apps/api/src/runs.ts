@@ -489,7 +489,7 @@ export class RunManager {
 
 function redactBrowserUrl<T>(value: T, cdpUrl: string | undefined): T {
   if (!cdpUrl) return value;
-  if (typeof value === "string") return value.split(cdpUrl).join("[redacted browser connection]") as T;
+  if (typeof value === "string") return value.split(cdpUrl).join("[redacted browser connection]").replace(/wss?:\/\/[^\s"']+/g, "[redacted browser connection]") as T;
   if (Array.isArray(value)) return value.map((item) => redactBrowserUrl(item, cdpUrl)) as T;
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactBrowserUrl(item, cdpUrl)])) as T;

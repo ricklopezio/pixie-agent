@@ -179,6 +179,8 @@ export class RecordingSession {
     } else if (input.type === "key") {
       const params: Record<string, unknown> = { type: input.event, key: input.key, code: input.code };
       if (input.event === "keyDown" && input.text) params.text = input.text;
+      // Numeric OTP widgets commonly inspect keyCode/which rather than key.
+      if (input.key.length === 1) params.windowsVirtualKeyCode = input.key.toUpperCase().charCodeAt(0);
       // Enter must be dispatched as a raw key so form submission fires.
       if (input.key === "Enter") Object.assign(params, { windowsVirtualKeyCode: 13, text: input.event === "keyDown" ? "\r" : undefined });
       if (input.key === "Tab") Object.assign(params, { windowsVirtualKeyCode: 9 });

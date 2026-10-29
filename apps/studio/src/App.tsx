@@ -502,6 +502,16 @@ function ConnectionHandoff({ id }: { id: string }) {
           onKeyUp={(event) => { event.preventDefault(); void send({ type: "key", event: "keyUp", key: event.key, code: event.code }); }}
         />
       )}
+      <form className="row" onSubmit={async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const value = String(new FormData(form).get("remoteText") ?? "");
+        for (const text of value) await send({ type: "insertText", text });
+        form.reset();
+      }}>
+        <input name="remoteText" aria-label="Text to send to focused browser field" autoComplete="off" placeholder="Paste text or passcode for the focused field" />
+        <button disabled={!connection.controller} type="submit">Send text</button>
+      </form>
       <div className="row" style={{ marginTop: 12 }}>
         <button disabled={!connection.controller} onClick={async () => {
           try {

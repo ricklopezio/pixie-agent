@@ -173,6 +173,7 @@ export class SubprocessRunner implements WorkerRunner {
     const env: NodeJS.ProcessEnv = {
       ...(this.options.env ?? process.env),
       BU_CDP_URL: cdpUrl,
+      BU_CDP_WS: /^wss?:/.test(cdpUrl) ? cdpUrl : "",
       BU_NAME: `gateway-${command.runId.slice(0, 8)}`,
       BH_TELEMETRY: "0",
       BH_TAB_MARKER: "0",
@@ -220,7 +221,7 @@ export class SubprocessRunner implements WorkerRunner {
 }
 
 function redactText(value: string, cdpUrl: string): string {
-  return value.split(cdpUrl).join("[redacted browser connection]");
+  return value.split(cdpUrl).join("[redacted browser connection]").replace(/wss?:\/\/[^\s"']+/g, "[redacted browser connection]");
 }
 
 function redactUrl<T>(value: T, cdpUrl: string): T {
