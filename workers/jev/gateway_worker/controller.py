@@ -132,6 +132,7 @@ class Controller:
                 "type": "observation",
                 "url": page["url"],
                 "actionCount": len(page.get("actions", [])),
+                "availableActions": [{"kind": a.get("kind"), "label": a.get("label")} for a in page.get("actions", [])],
                 "fingerprint": page.get("fingerprint"),
                 "elapsedMs": self.elapsed_ms(),
             }
