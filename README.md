@@ -138,6 +138,88 @@ Create a Browserbase account with `pixie accounts add --name ... --origin ... --
 
 If a read-only run stops at `awaiting_auth`, complete account login and run `pixie resume RUN`. The same run ID and immutable definition/engine snapshot are retained, including across a restart. **The read restarts from its entry point**, rather than claiming to resume the exact browser instruction. Writes cannot be automatically replayed. MCP exposes `resume_run` with the same behavior.
 
+## Going to production
+
+Deploy one isolated stack per customer: **Supabase is the authenticated API front door; Render hosts Studio and the execution worker; Browserbase hosts browser sessions.** TypeSafe/Jev supplies decisions when a workflow needs them. Tested scripted steps and deterministic extraction do not require a model call on every run.
+
+```mermaid
+flowchart LR
+  Agent["Agent / CLI / API client"] --> Auth["Supabase Auth"]
+  Studio["Pixie Studio on Render"] --> Auth
+  Agent -->|"Bearer access token"| Edge["Supabase Edge Function: pixie"]
+  Studio -->|"Bearer access token"| Edge
+  Edge -->|"Validate identity and allowlist"| Auth
+  Edge -->|"User token + private proxy credential"| Runtime["Pixie API + worker on Render"]
+  Runtime -->|"Model decisions when needed"| Jev["TypeSafe / Jev API"]
+  Runtime -->|"CDP execution"| Browser["Browserbase session"]
+  Browser --> Portal["Business website / portal"]
+  Runtime --> State[("Persistent SQLite: live jobs and evidence")]
+  Runtime --> Verify["Deterministic extraction + verification"]
+  Verify -->|"Accepted result"| Runtime
+  Runtime -->|"Job ID, status and result via Edge Function"| Edge
+  Export["Explicit publication / result export"] -->|"Server-only key"| Catalog[("Supabase Postgres: publications and result snapshots")]
+  Runtime -.->|"Export reviewed artifacts"| Export
+```
+
+The Edge Function starts a job and returns its ID; callers poll status and retrieve the verified result through the same Supabase URL. A browser login does not hold an HTTP request open. Render validates both the forwarded user identity and the private proxy credential.
+
+| Component | Configuration and responsibility |
+|---|---|
+| Supabase Auth | `SUPABASE_URL`, `SUPABASE_PUBLIC_KEY`, `SUPABASE_OWNER_ID`; optional client allowlist. Each customer uses its own project. |
+| Supabase Edge Function | Secrets: `PIXIE_WORKER_URL`, `PIXIE_PROXY_SECRET`, `PIXIE_OWNER_ID`; optional `PIXIE_CLIENT_IDS`. Forwards authorized requests to Render. |
+| Render runtime | `PIXIE_HOSTED=1`, matching `PIXIE_PROXY_SECRET`, Supabase Auth settings, and a persistent disk at `/var/data`. Set `GATEWAY_PUBLIC_URL` to the Supabase function URL and `GATEWAY_STUDIO_URL` to hosted Studio. |
+| TypeSafe / Jev | Set server-side `TYPESAFE_API_KEY` or `JEV_API_KEY` for `GATEWAY_ENGINE=live`. Do not place it in browser bundles or workflow definitions. |
+| Browserbase | Server-side `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`. Stores reusable authenticated browser contexts. |
+| Studio build | Public build settings: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC_KEY`, `VITE_PIXIE_API_URL`. Never prefix a secret with `VITE_`. |
+| Catalog export | Server-only `SUPABASE_SECRET_KEY`. Apply both SQL files under `deploy/supabase/`, then explicitly export accepted publications/results. |
+
+Use the supplied `Dockerfile` for Render and `supabase/functions/pixie` for the API front door. The current Docker image uses Browserbase and does not install local Chrome. Local development still defaults to Chrome when Browserbase is not configured.
+
+See the [hosted demo guide](docs/hosted-demo.md) for invocation and export commands. **This is the current deployment architecture, not a claim of full production hardening:** live job state is still SQLite on one Render instance; Supabase tables are exported snapshots, not a synchronized job queue. Worker leases, multi-instance scheduling, backups/recovery procedures, and broader authorization policies need completion before operating a shared service. Supabase Storage is a future option; it is not wired into evidence storage today.
+
+## Human-in-the-loop: login, save session, resume
+
+The implemented handoff lets the account owner enter credentials or a one-time passcode in the browser embedded in Studio. Pixie saves the **authenticated session context**, not a username/password pair. Later runs reuse it while valid; expired sessions or new MFA challenges return to the same handoff.
+
+```mermaid
+sequenceDiagram
+  actor Human as Account owner
+  participant Agent as Agent / CLI
+  participant API as Supabase API
+  participant Worker as Pixie worker on Render
+  participant Studio as Pixie Studio
+  participant Browser as Browserbase / portal
+  Agent->>API: Start published workflow
+  API->>Worker: Authorized job request
+  Worker-->>API: Job ID
+  API-->>Agent: Accepted; poll job status
+  Worker->>Browser: Open account's saved context
+  alt Session is valid
+    Worker->>Browser: Execute read workflow
+  else Login or MFA required
+    Worker-->>API: Job state: awaiting_auth
+    Agent->>API: Poll status
+    API-->>Agent: Handoff URL and job ID
+    Human->>Studio: Open login handoff
+    Studio->>Browser: Open controlled browser session
+    Human->>Browser: Enter credentials / one-time passcode via Studio
+    Human->>Studio: Click Resume (I'm logged in)
+    Studio->>API: Verify account connection
+    API->>Worker: Release handoff and verify saved context
+    Worker->>Browser: Persist context; check a fresh session
+    Worker-->>API: Connection: connected
+    Agent->>API: Resume the awaiting-auth run
+    API->>Worker: Requeue same job and version
+    Worker->>Browser: Restart read from its entry point
+  end
+  Worker->>Worker: Extract and independently verify result
+  Worker-->>API: Completed with accepted result, or needs_review
+  Agent->>API: Retrieve result
+  API-->>Agent: Verified data only when accepted
+```
+
+**Connection verification and job resumption are separate steps.** After the human completes login, run `pixie resume RUN_ID` or call the published run's `/resume` endpoint (MCP: `resume_run`). The same run ID and immutable workflow snapshot are retained, but the read restarts at its entry point—it does not resume an arbitrary browser instruction. Automatic replay of write workflows is refused. Business approvals beyond authentication are part of the broader product direction, not implemented by this login handoff.
+
 ## What works versus what is next
 
 Working locally: CLI, Studio, per-project state, model-driven and scripted browser execution, definitions and recording, bounded actions, verification/evidence, tested publication, REST/MCP, versioned adapters, reviewed repairs, read-only authentication resumption, and provider checks.
