@@ -192,7 +192,7 @@ sequenceDiagram
   Agent->>API: Start published workflow
   API->>Worker: Authorized job request
   Worker-->>API: Job ID
-  API-->>Agent: Accepted; poll job status
+  API-->>Agent: Accepted - poll job status
   Worker->>Browser: Open account's saved context
   alt Session is valid
     Worker->>Browser: Execute read workflow
@@ -206,7 +206,7 @@ sequenceDiagram
     Human->>Studio: Click Resume (I'm logged in)
     Studio->>API: Verify account connection
     API->>Worker: Release handoff and verify saved context
-    Worker->>Browser: Persist context; check a fresh session
+    Worker->>Browser: Persist context and check a fresh session
     Worker-->>API: Connection: connected
     Agent->>API: Resume the awaiting-auth run
     API->>Worker: Requeue same job and version
