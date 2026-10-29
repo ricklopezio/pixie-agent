@@ -32,6 +32,8 @@ Studio: **http://127.0.0.1:5173**. API: **http://127.0.0.1:4180**. The optional 
 
 The interactive Launch One design remains separate: `npm run prototype:dev`.
 
+For the deployed Supabase/Render flow, see the [hosted demo guide](docs/hosted-demo.md).
+
 ## A complete CLI workflow
 
 In a second terminal while `pixie dev` runs:
