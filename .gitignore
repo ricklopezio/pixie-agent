@@ -6,3 +6,11 @@ dist/
 .openai/*credential*
 .DS_Store
 *.log
+
+**/dist/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+artifacts/
+browser-data/
+.pixie/

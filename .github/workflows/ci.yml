@@ -12,5 +12,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
       - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - uses: astral-sh/setup-uv@v6
+      - run: npm run worker:sync
+      - run: npm run worker:test

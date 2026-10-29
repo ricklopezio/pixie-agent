@@ -4,7 +4,7 @@ Welcome. Start with the README and architecture; distinguish the working prototy
 
 ## Local setup
 
-Use Node.js 22 or newer with npm. Run `npm ci`, `npm test`, and `npm run build`. Start the prototype with `npm run dev`.
+Use Node.js 22 or newer with npm. Run `npm ci`, `npm run build`, `npm test`, `npm run typecheck`, and `npm run lint`. Start the runtime with `npm run dev`; start the separate prototype with `npm run prototype:dev`.
 
 ## Changes
 
@@ -14,7 +14,7 @@ Do not silently turn simulated screens into claims of real execution. A new prov
 
 ## Tests
 
-Default tests must run without cloud credentials or paid calls. Test state transitions and failure cases, not just snapshots. Runtime implementation will add synthetic portal integration tests, REST/MCP parity, authorization boundaries, worker restart and duplicate-resume tests. Live portal checks require explicit account authorization and never run on untrusted fork pull requests.
+Default tests must run without cloud credentials or paid calls. Test state transitions and failure cases, not just snapshots. Runtime tests cover synthetic portal integration tests, REST/MCP parity, authorization boundaries, worker restart and duplicate-resume tests. Live portal checks require explicit account authorization and never run on untrusted fork pull requests.
 
 ## Ownership
 
