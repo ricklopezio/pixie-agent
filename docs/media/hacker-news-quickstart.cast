@@ -1,0 +1,10 @@
+{"version":2,"width":110,"height":26,"timestamp":1793312714,"title":"Pixie: real Hacker News endpoint, local Chrome, no API keys"}
+[0.000009790999999999883,"o","$ npm run demo:hn -- --limit 3 --browser local\r\n"]
+[0.11988454100000001,"o","\r\n> pixie@0.1.0 demo:hn\r\n> node scripts/demo-hn.mjs --limit 3 --browser local\r\n\r\n"]
+[0.241410541,"o","Browser: local. Source: live https://news.ycombinator.com/news\r\n"]
+[0.24710158300000004,"o","Created auto-1c89a120\r\n"]
+[17.317812957999998,"o","Browser extraction and verification passed\r\n"]
+[33.290142708,"o","Published revision 1\r\n"]
+[49.355721166,"o","[\r\n  {\r\n    \"text\": \"Binance-hacker-1029 – $5.6B stolen from Binance\",\r\n    \"completed\": false,\r\n    \"fields\": {\r\n      \"id\": \"50296470\",\r\n      \"rank\": \"1.\",\r\n      \"url\": \"https://arkm.com/explorer/entity/21a94755-f604-45e5-9501-6542e23005e8\"\r\n    }\r\n  },\r\n  {\r\n    \"text\": \"We're releasing the weights of Mistral Large 4\",\r\n    \"completed\": false,\r\n    \"fields\": {\r\n      \"id\": \"50289418\",\r\n      \"rank\": \"2.\",\r\n      \"url\": \"https://mistral.ai/news/mistral-large-4-oss/\"\r\n    }\r\n  },\r\n  {\r\n    \"text\": \"Alleged Chinese spy had 'close relationship' with Nvidia boss Jensen Huang\",\r\n    \"completed\": false,\r\n    \"fields\": {\r\n      \"id\": \"50293047\",\r\n      \"rank\": \"3.\",\r\n      \"url\": \"https://nypost.com/2026/10/29/business/alleged-chinese-spy-had-close-relationship-with-nvidia-boss-jensen-huang-report/\"\r\n    }\r\n  }\r\n]\r\nFiltered 3 of 30 verified stories. Zero matches is valid.\r\n"]
+[49.356181,"o","Result: http://127.0.0.1:4188/v1/automations/auto-1c89a120/runs/5ee7fbb6-c3c8-40bf-8b73-8f701a1e7268/result?limit=3\r\nOpenAPI: http://127.0.0.1:4188/v1/automations/auto-1c89a120/openapi.json\r\nStudio: http://127.0.0.1:5190/#/runs/5ee7fbb6-c3c8-40bf-8b73-8f701a1e7268\r\nSaved .pixie/hacker-news/demo.json and result.json\r\n"]
+[49.36632075,"o","\r\nProcess exited 0\r\n"]

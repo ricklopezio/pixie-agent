@@ -83,7 +83,7 @@ const { app, shutdown } = buildApp({
       ? { engine: "live" }
       : {
           engine: "scripted",
-          script: todoScript(definition, input) ?? [
+          script: definition.checkpoints[0]?.id === "front-page" ? [] : todoScript(definition, input) ?? [
             { operation: "TYPE_TEXT", label: "Member ID" },
             { operation: "CLICK", label: "Search" },
             { operation: "CLICK", label: "View benefits overview" }

@@ -1,3 +1,4 @@
+import { storyFilterParameters } from "./story-filters.js";
 import { inputJsonSchema, outputJsonSchema, type AutomationDefinition } from "@gateway/definition";
 import type { RevisionRow } from "./db.js";
 
@@ -47,7 +48,7 @@ export function openApiDocument(automationId: string, name: string, revisions: R
       [`${base}/runs/{runId}/result`]: {
         get: {
           operationId: "getRunResult",
-          parameters: [runIdParam()],
+          parameters: [runIdParam(), ...(def?.outputs.some(o => o.name === "stories" && o.type === "list") ? storyFilterParameters : [])],
           responses: {
             "200": { description: "Verified typed result", content: { "application/json": { schema: { $ref: "#/components/schemas/RunResult" } } } },
             "202": { description: "Run not finished yet", content: { "application/json": { schema: runRef } } },

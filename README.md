@@ -4,52 +4,100 @@
 
 Pixie is an open-source CLI and developer workspace for building, testing, publishing, and running customer-owned browser workflows. The runtime exposes versioned operations through REST, OpenAPI, and MCP. Studio shows the workflow, decision trace, verification, and evidence.
 
-## Start with the CLI
+## Quick start: create a Hacker News endpoint
 
-Requires Node **22.13+**, npm, Python **3.12+**, [uv](https://docs.astral.sh/uv/), and Chrome for local browser execution.
+[![Real Hacker News quick-start terminal recording](docs/media/hacker-news-quickstart.gif)](docs/media/hacker-news-quickstart.mp4)
+
+[Watch/download MP4](docs/media/hacker-news-quickstart.mp4) · [Full-timing terminal recording (.cast)](docs/media/hacker-news-quickstart.cast)
+
+Recorded against live Hacker News using local Chrome with no model or Browserbase keys. The preview shortens idle waits; output comes from the actual successful run. Recording uses alternate local ports 4188/5190 to avoid an existing demo; the commands below use defaults 4180/5173. To record your own run after starting the runtime: `node scripts/record-hn-demo.mjs` (writes the `.cast`; preview rendering is separate).
+
+Requires **Node 22.13+**, npm, **Python 3.12+**, [uv](https://docs.astral.sh/uv/getting-started/installation/), Git, and Google Chrome or Chromium. macOS/Linux are the primary development targets; Windows users should use a compatible Chrome installation and configure its path if needed.
 
 ```sh
 git clone https://github.com/ricklopezio/pixie.git
 cd pixie
 npm ci
+cp .env.example .env
 npm run build
 npm run worker:sync
-cp .env.example .env    # only for a fresh checkout; keep your existing .env
-npm run pixie -- providers
-npm run pixie -- doctor
-npm run pixie -- dev --headless --portal
+npm run pixie -- dev --scripted --headless
 ```
 
-`JEV_API_KEY` (or `TYPESAFE_API_KEY`) enables real Jev decisions. The CLI reads `.env` automatically. Shell values take precedence, then a customer project's `.env`, then the framework checkout's `.env`. Keys are never printed by provider checks.
-
-For a real local browser with scripted decisions and **no model calls**, use:
+Keep that terminal running. In a **second terminal**, from the same checkout:
 
 ```sh
-npm run pixie -- dev --scripted --headless --portal
+npm run demo:hn -- --limit 5
+# Optional title + hostname filters (AND semantics):
+npm run demo:hn -- --q AI --domain github.com --limit 5
 ```
 
-Studio: **http://127.0.0.1:5173**. API: **http://127.0.0.1:4180**. The optional synthetic test portal runs at **http://127.0.0.1:4174/demo-portal**. Sign into local Studio with `dev-token-local`; the API client token is `client-token-local`. These defaults are for loopback development only.
+No API keys are required. With blank Browserbase settings, Pixie launches **local Chrome in its own profile**, never your personal browser profile. `--scripted` disables model calls; it still reads the **real Hacker News website**, not a fixture. The reviewed template has no clicks or text-entry steps.
 
-The interactive Launch One design remains separate: `npm run prototype:dev`.
+The command creates a workflow from `hn-front-page`, applies its reviewed definition, tests browser extraction, publishes a version after a separate smoke test, invokes the endpoint, and retrieves a filtered result. It prints the workflow/run IDs, OpenAPI URL, and Studio link. Results and reusable URLs are saved in `.pixie/hacker-news/` (git-ignored). Each invocation creates a new demo workflow. An empty filtered result is valid; live headlines change.
 
-For the deployed Supabase/Render flow, see the [hosted demo guide](docs/hosted-demo.md).
+Studio: **http://127.0.0.1:5173** (developer token `dev-token-local`). API: **http://127.0.0.1:4180** (client token `client-token-local`). These tokens are loopback development defaults only. Omit `--headless` to see the dedicated browser. If Chrome is not detected, set `GATEWAY_CHROME_PATH` to its executable.
 
-## A complete CLI workflow
+### Filter the same snapshot without another browser run
 
-In a second terminal while `pixie dev` runs:
+Use the `resultUrl` printed by the demo or saved in `.pixie/hacker-news/demo.json`:
 
 ```sh
-npm run pixie -- create "My first workflow" \
-  --url http://127.0.0.1:4174/demo-portal --template eligibility-overview
+curl -G 'http://127.0.0.1:4180/v1/automations/AUTOMATION_ID/runs/RUN_ID/result' \
+  -H 'Authorization: Bearer client-token-local' \
+  --data-urlencode 'q=AI' \
+  --data-urlencode 'domain=github.com' \
+  --data-urlencode 'limit=5'
+```
+
+`q` is a case-insensitive title substring. `domain` matches the hostname and its subdomains; relative story links resolve to `news.ycombinator.com`. `limit` is an integer from 1–100. Filters combine with AND and preserve front-page order. They operate on **one verified front-page snapshot**, not HN's entire archive. The response includes source/match/returned counts. Verification checks describe the unfiltered snapshot; saved evidence remains unchanged. Omit query parameters for the original full result. Unknown or invalid filters return HTTP 400. Filters are currently REST result-query parameters, not MCP tool arguments.
+
+### Optional Browserbase and model keys
+
+Set **both** `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID` in `.env` **before starting the runtime** to select Browserbase automatically in `demo:hn`. This creates a hosted session/context and may incur provider charges. No HN login is required. Use `--browser local` to override, or `--browser browserbase` to require hosted execution. Missing either setting in automatic mode uses local Chrome; an explicit Browserbase request with missing settings fails clearly. Provider outages are reported rather than silently switching sessions.
+
+`JEV_API_KEY` (or `TYPESAFE_API_KEY`) is only needed for general model-driven workflows started without `--scripted`. Supabase and Render are **not required** for this local quick start. Their optional variables are documented in [.env.example](.env.example) and the [hosted demo guide](docs/hosted-demo.md). Do not overwrite an existing `.env`.
+
+## Tech stack and architecture
+
+TypeScript/Node: CLI, Fastify API, SQLite job/evidence state, React/Vite Studio, OpenAPI and MCP. Python: pinned Jev Ultrafast browser worker. Chrome communicates over CDP; Browserbase optionally hosts the browser. The prototype animation uses Framer Motion and is separate from real execution.
+
+```mermaid
+flowchart LR
+  CLI[Pixie CLI / Hacker News demo] --> API[Fastify gateway]
+  Studio[React Studio] --> API
+  Agent[Agent: REST / MCP] --> API
+  API --> DB[(SQLite: versions, jobs, evidence)]
+  API --> Worker[Python browser worker]
+  Worker --> Local[Local Chrome: default]
+  Worker --> BB[Browserbase: optional]
+  Local --> HN[Public Hacker News page]
+  BB --> HN
+  Worker --> Verify[Deterministic extraction and verification]
+  Verify --> API
+  API --> Filter[Snapshot filters: q, domain, limit]
+```
+
+Hosted deployments add Supabase Auth/Edge Functions in front of Render. Supabase stores exported publications and accepted result evidence; live job state remains on Render's persistent SQLite disk.
+
+## The same workflow, step by step
+
+Instead of the demo helper, use the CLI directly while the runtime is running:
+
+```sh
+npm run pixie -- create "Hacker News" \
+  --url https://news.ycombinator.com/news --template hn-front-page
 # Substitute the returned ID for WORKFLOW below.
 npm run pixie -- definition get WORKFLOW -o /tmp/pixie-definition.json
 npm run pixie -- definition set WORKFLOW /tmp/pixie-definition.json
-npm run pixie -- test WORKFLOW --input '{"memberId":"DEMO-1001"}' --follow
+npm run pixie -- test WORKFLOW --account acct_demo --input '{}' --follow
 npm run pixie -- publish WORKFLOW
-npm run pixie -- invoke WORKFLOW --input '{"memberId":"DEMO-1002"}' --follow
+npm run pixie -- invoke WORKFLOW --revision 1 --account acct_demo --input '{}' --follow
 npm run pixie -- mcp call list_operations --args '{}'
 npm run pixie -- openapi WORKFLOW
 ```
+
+This manual example uses the bootstrapped local `acct_demo` browser. The demo helper creates its own account and selects Browserbase when configured.
 
 `publish` runs a separate smoke test before activating the revision. The definition, input schema, output schema, and verification are shared across the REST and MCP interfaces. `--json` supports scripts. Run `npm run pixie -- --help` for recording, adapters, repair review, rollback, API keys, accounts, and deployment commands.
 
@@ -80,9 +128,9 @@ npm run pixie -- backend push WORKFLOW
 
 The catalog stores review exports of published workflows, excluding runtime credentials and raw evidence. Versions are insert-only; conflicting revisions fail rather than overwrite. RLS denies browser/client access. The server-side secret key performs publishing.
 
-For optional Supabase Auth, set `SUPABASE_URL`, `SUPABASE_PUBLIC_KEY`, `SUPABASE_OWNER_ID`, and optionally comma-separated `SUPABASE_CLIENT_IDS`. Supply an existing Supabase **user access token** as the gateway bearer token (or Studio developer token). Each JWT is validated with Supabase; only allowlisted users gain access. There is no email/password sign-in UI yet. Gateway API keys remain supported for agents.
+For optional Supabase Auth, set `SUPABASE_URL`, `SUPABASE_PUBLIC_KEY`, `SUPABASE_OWNER_ID`, and optionally comma-separated `SUPABASE_CLIENT_IDS`. Supply an existing Supabase **user access token** as the gateway bearer token (or Studio developer token). Each JWT is validated with Supabase; only allowlisted users gain access. Hosted Studio supports owner email/password sign-in when its Supabase build configuration is supplied. Gateway API keys remain supported for agents.
 
-**Execution state still uses SQLite, not Supabase Postgres.** This is one runtime process per customer installation. Hosted deployment, background worker separation, and Postgres job storage remain follow-up work. The Render command deploys an existing configured service; it does not provision a complete stack.
+**Execution state still uses SQLite, not Supabase Postgres.** This is one runtime process per customer installation. A single-owner Supabase/Render deployment has been exercised; background worker separation and Postgres live job storage remain follow-up work. The Render command deploys an existing configured service; it does not provision a complete stack.
 
 ### Human login and resumption
 
@@ -94,7 +142,24 @@ If a read-only run stops at `awaiting_auth`, complete account login and run `pix
 
 Working locally: CLI, Studio, per-project state, model-driven and scripted browser execution, definitions and recording, bounded actions, verification/evidence, tested publication, REST/MCP, versioned adapters, reviewed repairs, read-only authentication resumption, and provider checks.
 
-Not yet complete: arbitrary natural-language-to-code generation, automatic safe self-healing, hosted end-to-end Supabase/Render provisioning, production worker leases, and a verified Lemonade policy workflow. The synthetic eligibility example is explicitly a fixture, not real customer insurance data. The Launch One animation is a simulation, not runtime evidence.
+Not yet complete: arbitrary natural-language-to-code generation, automatic safe self-healing, one-command hosted infrastructure provisioning, and production worker leases. A private Lemonade read workflow was verified in the owner deployment; its credentials, policy data, and saved session are not distributed. The synthetic eligibility example is explicitly a fixture, not real customer insurance data. The Launch One animation is a simulation, not runtime evidence.
+
+## Data and provenance
+
+- **Hacker News demo:** live public HTML from [news.ycombinator.com/news](https://news.ycombinator.com/news), operated by Y Combinator. Pixie extracts displayed story titles, IDs, ranks and destination links. No pre-downloaded dataset, account, or API key is used. Story content belongs to its respective authors/publishers; this repository does not grant rights to redistribute it. Avoid rapid repeated runs and respect the site's policies.
+- **Automated tests:** small, hand-authored synthetic story records, fake providers, and synthetic eligibility/todo fixtures. These are test data, not real news or patient data.
+- **Launch One:** simulated insurance data and provider responses for the animation only.
+- **Private demonstrations:** Lemonade data and authentication are excluded from Git and are not necessary to reproduce the public demo.
+- See [PROVENANCE.md](PROVENANCE.md) for prior prototype code reuse and dependency provenance.
+
+## Known limitations and next steps
+
+- HN selectors target the current front-page layout. Site changes, network failures, and fewer than ten stories fail verification; Pixie does not invent fallback news.
+- The HN template is reviewed browser extraction, not an automatic workflow generator. A minimum-ten-story and unique-ID check validates extraction structure, not article truthfulness.
+- Filters apply after collection. There is no pagination, full-text article search, points/date filtering, or periodic refresh yet.
+- Local Chrome profiles and run state stay on your machine. Browserbase is optional; hosted authentication and session expiry still need explicit handling for protected sites.
+- One runtime process owns SQLite. Multi-worker leases, automatic repair, Postgres job storage, and unattended cloud provisioning are future work.
+- Next: pagination, richer story metadata, MCP filter parity, and reviewed adapter regeneration when layouts change.
 
 ## Development
 

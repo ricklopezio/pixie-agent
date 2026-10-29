@@ -16,7 +16,8 @@
     "worker:sync": "cd workers/jev && uv sync --frozen",
     "worker:test": "cd workers/jev && uv run pytest -q",
     "worker:lint": "cd workers/jev && uv run ruff check .",
-    "pixie": "node apps/cli/bin/pixie.js"
+    "pixie": "node apps/cli/bin/pixie.js",
+    "demo:hn": "node scripts/demo-hn.mjs"
   },
   "dependencies": {
     "dotenv": "^18.0.9",

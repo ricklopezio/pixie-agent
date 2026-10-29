@@ -1,3 +1,4 @@
+import { filterStoryResult } from "./story-filters.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { requireRole } from "./auth.js";
 import { openApiDocument, repositoryOpenApiDocument } from "./openapi.js";
@@ -81,8 +82,9 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
       return reply.code(result.status).send(result.body);
     });
 
-    v1.get<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/result", async (req, reply) => {
-      const result = getRunResult(operations, req.principal, req.params.id, req.params.runId);
+    v1.get<{ Params: RunParams; Querystring: Record<string, unknown> }>("/v1/automations/:id/runs/:runId/result", async (req, reply) => {
+      const raw = getRunResult(operations, req.principal, req.params.id, req.params.runId);
+      const result = raw.status === 200 ? filterStoryResult(raw.body, req.query) : raw;
       return reply.code(result.status).send(result.body);
     });
 
@@ -132,8 +134,9 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
       const result = getContractRunStatus(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
       return reply.code(result.status).send(result.body);
     });
-    v1.get<{ Params: { repo: string; method: string; runId: string } }>("/v1/repositories/:repo/operations/:method/runs/:runId/result", async (req, reply) => {
-      const result = getContractRunResult(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
+    v1.get<{ Params: { repo: string; method: string; runId: string }; Querystring: Record<string, unknown> }>("/v1/repositories/:repo/operations/:method/runs/:runId/result", async (req, reply) => {
+      const raw = getContractRunResult(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
+      const result = raw.status === 200 ? filterStoryResult(raw.body, req.query) : raw;
       return reply.code(result.status).send(result.body);
     });
   });

@@ -21,6 +21,8 @@ export function hackerNewsFrontPageDefinition(origin = HN_ORIGIN): AutomationDef
       startUrl: `${origin}/news`,
       allowedOrigins: [origin]
     }),
+    repository: "news",
+    method: "front-page",
     keyFields: ["stories.fields.id"],
     adapterGenerator: "template",
     effect: "read",
