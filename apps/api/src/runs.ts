@@ -87,11 +87,23 @@ export class RunManager {
   private readonly waiters = new Map<string, Set<() => void>>();
 
   constructor(private readonly options: RunManagerOptions) {
-    // Runs left non-terminal by a previous process can never finish; they are failed explicitly rather than
-    // shown as running forever.
-    const orphans = this.db.prepare(`SELECT id FROM runs WHERE state IN ('queued', 'running', 'verifying')`).all() as { id: string }[];
-    for (const { id } of orphans) {
-      this.finish(id, "failed", { reason: "gateway process restarted before the run finished" }, null);
+    // Single-process recovery only. An interrupted write may already have changed the
+    // remote system: failure is not evidence that replay is safe.
+    const orphans = this.db.prepare(`SELECT r.id, r.state, s.definition FROM runs r
+      LEFT JOIN run_snapshots s ON s.run_id = r.id
+      WHERE r.state IN ('queued', 'running', 'verifying')`).all() as { id: string; state: RunState; definition: string | null }[];
+    for (const { id, state, definition } of orphans) {
+      let effect: unknown;
+      try { effect = definition ? (JSON.parse(definition) as AutomationDefinition).effect : undefined; } catch { /* Missing/corrupt snapshots cannot prove read-only execution. */ }
+      const uncertain = state !== "queued" && effect !== "read";
+      this.finish(id, uncertain ? "needs_review" : "failed", {
+        reason: uncertain
+          ? "gateway restarted during a possible write; reconcile remote state before retrying"
+          : "gateway process restarted before the run finished",
+        recovery: uncertain ? "reconcile_remote_state" : "explicit_retry",
+        outcome: uncertain ? "unknown" : "interrupted",
+        previousState: state
+      }, null);
     }
   }
 

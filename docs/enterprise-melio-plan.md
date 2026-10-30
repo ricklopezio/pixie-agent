@@ -1,0 +1,48 @@
+# Enterprise delivery: Melio CRUD
+
+Status: implementation assessment, October 29, 2026. This is the acceptance plan, not a claim of production readiness.
+
+## Product and architecture
+
+Pixie makes a company's processes callable by agents, one verified workflow at a time. Preserve customer-owned deployments and the CLI-first authoring experience: define, test, publish, invoke, inspect. Studio provides the same operation catalog, evidence, human handoffs, and recovery controls.
+
+Target: Supabase Auth and Edge API front door, Render runtime and Studio, Browserbase sessions with local Chrome support, and interchangeable decision engines starting with TypeSafe/Jev. Move durable execution state to Supabase Postgres before claiming distributed execution; the current implementation uses single-process SQLite. Keep provider credentials server-side and exclude session material from exported workflows.
+
+## Evidence from this checkout
+
+- CLI, REST/OpenAPI, MCP, Studio, immutable run snapshots, publication gates, and per-account execution queues exist.
+- Read resumption restarts the original snapshot after authentication. `RunManager.resume` explicitly rejects write workflows.
+- Request idempotency is scoped by caller, account, automation, revision, and key. This does not alone prove an external mutation happened exactly once.
+- Definition and worker contracts have create/update/delete mutation checks. Existing synthetic todo workflows exercise these contracts; they do not prove Melio compatibility.
+- The Hacker News template is read-only. Lemonade established the authentication/session-reuse pattern. Neither proves financial-app CRUD recovery.
+- Supabase, Browserbase, Render, Jev, and DevMail environment entries are present. Presence is not a fresh connectivity test.
+- DevMail dashboard is signed in. Melio is at account creation; authenticated business screens have not been inspected.
+
+## Melio acceptance workflow
+
+Choose a non-payment record type after inspecting the actual application, preferably a dedicated test vendor/contact if supported. Record observed fields, stable identifiers, and deletion semantics before authoring selectors. Do not invent account/business information or treat payments as ordinary CRUD.
+
+1. Create one uniquely namespaced test record and capture its authoritative ID.
+2. Read by ID and list/filter records through a published operation.
+3. Update a controlled field with an expected-before-state guard; read back the changed value.
+4. Delete/archive only that test record using the application's supported behavior; verify absence or archived status. Require explicit approval for irreversible deletion.
+5. Repeat a request with the same idempotency key and prove no duplicate mutation.
+6. Interrupt authentication before a mutation and prove safe recovery. Interrupt after submission and reconcile observed state before allowing any retry.
+7. Surface unknown outcomes as review-required with evidence, never as success or blind replay.
+
+Deliver all four operations through CLI, REST/OpenAPI, MCP, and Studio using the same contracts. Tests must assert state changes in the real application in addition to local contract tests. Do not add payment execution, bank connections, or financial commitments to this workflow.
+
+## Enterprise release gates
+
+- Durable Postgres job/event/snapshot storage with atomic claims, leases, recovery, and per-account serialization across workers.
+- Authorization on every operation, run, artifact, and human handoff; owner/operator/client roles with cross-account denial tests.
+- Mutation intent journal, idempotency conflict detection, before/after verification, explicit uncertain-outcome recovery, and auditable approvals.
+- Auth expiry, session reuse, reconnect, worker restart, upstream timeout, and duplicate-request tests.
+- Versioned adapters, reviewed repair candidates, regression fixtures, exact-version invocation, and rollback.
+- Secret-safe logs and artifacts, retention controls, backup/restore verification, operational health checks, and deployment upgrade/migration instructions.
+- Fresh-clone quickstart, sample env, pinned dependencies, CI, contribution guide, accurate security policy, license/provenance, and release notes.
+- Reproducible local and Supabase/Render acceptance runs with evidence. No enterprise-readiness claim based solely on the demo or passing unit tests.
+
+## Next access step
+
+Melio's create-account page requires a new password and acceptance of its Terms of Service. The account owner must complete credential creation and account acceptance before authenticated portal discovery. DevMail is available for the subsequent authorized verification-code lookup. Application account creation is separate from enabling any payment or financial account functionality.
