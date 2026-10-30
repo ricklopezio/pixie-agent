@@ -11,7 +11,7 @@ const values={PIXIE_HOSTED:'1',GATEWAY_LOG:'0',GATEWAY_ENGINE:'live',SUPABASE_UR
 const existing=await fetch('https://api.render.com/v1/services?limit=100',{headers}).then(r=>r.json());
 const match=existing.find(x=>x.service.name==='pixie-hackathon');
 if(match){console.log(JSON.stringify({id:match.service.id,url:match.service.serviceDetails.url,status:'existing'}));process.exit(0);}
-const body={type:'web_service',name:'pixie-hackathon',ownerId:owner,repo:'https://github.com/ricklopezio/pixie',branch:'main',autoDeployTrigger:'off',envVars:Object.entries(values).filter(([,value])=>value).map(([key,value])=>({key,value})),serviceDetails:{runtime:'docker',plan:'starter',region:'ohio',healthCheckPath:'/health',numInstances:1,envSpecificDetails:{dockerfilePath:'./Dockerfile',dockerContext:'.'},disk:{name:'pixie-data',mountPath:'/var/data',sizeGB:1}}};
+const body={type:'web_service',name:'pixie-hackathon',ownerId:owner,repo:'https://github.com/ricklopezio/pixie',branch:'main',autoDeployTrigger:'off',envVars:Object.entries(values).filter(([,value])=>value).map(([key,value])=>({key,value})),serviceDetails:{runtime:'docker',plan:'starter',region:'ohio',healthCheckPath:'/ready',numInstances:1,envSpecificDetails:{dockerfilePath:'./Dockerfile',dockerContext:'.'},disk:{name:'pixie-data',mountPath:'/var/data',sizeGB:1}}};
 const response=await fetch('https://api.render.com/v1/services',{method:'POST',headers,body:JSON.stringify(body)});
 if(!response.ok){console.error('Render creation failed',response.status,await response.text());process.exit(1);}
 const result=await response.json();const service=result.service??result;

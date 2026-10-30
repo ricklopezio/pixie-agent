@@ -7,20 +7,22 @@ import type { PostgresWorker } from './postgres-worker.js';
 export function startPostgresService(store: PostgresExecutionStore, worker: PostgresWorker,
   onError: (error: unknown) => void, idleMs = 500) {
   let stopping = false;
+  let healthy = false;
   let wake: (() => void) | undefined;
   const finished = (async () => {
     while (!stopping) {
       let worked = false;
       try {
         await store.recoverExpired();
+        healthy = true;
         if (stopping) break;
         worked = Boolean(await worker.runOne());
-      } catch (error) { onError(error); }
+      } catch (error) { healthy = false; onError(error); }
       if (!stopping && !worked) await new Promise<void>(resolve => {
         const timer = setTimeout(() => { wake = undefined; resolve(); }, idleMs);
         wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
       });
     }
   })();
-  return { stop: async () => { stopping = true; wake?.(); await finished; } };
+  return { isReady: () => healthy && !stopping, stop: async () => { stopping = true; wake?.(); await finished; } };
 }

@@ -30,3 +30,24 @@ test('an idle service can stop without waiting for its poll interval', async () 
   await reached;
   await service.stop();
 });
+
+test('service readiness reflects initialization, failed cycles, recovery and stopping', async () => {
+  let fail = true;
+  let failed!: () => void;
+  let recovered!: () => void;
+  const failure = new Promise<void>(resolve => { failed = resolve; });
+  const recovery = new Promise<void>(resolve => { recovered = resolve; });
+  const service = startPostgresService({ recoverExpired: async () => {
+    if (fail) throw new Error('database unavailable');
+    return 0;
+  } } as PostgresExecutionStore, { runOne: async () => { recovered(); return undefined; } } as PostgresWorker,
+  () => { failed(); }, 5);
+  assert.equal(service.isReady(), false);
+  await failure;
+  assert.equal(service.isReady(), false);
+  fail = false;
+  await recovery;
+  assert.equal(service.isReady(), true);
+  await service.stop();
+  assert.equal(service.isReady(), false);
+});

@@ -93,7 +93,7 @@ const selectEngine: RunManagerOptions["selectEngine"] = (definition, input) =>
 if (env.PIXIE_EXECUTION_STORE && !["sqlite", "postgres"].includes(env.PIXIE_EXECUTION_STORE)) throw new Error("Unknown PIXIE_EXECUTION_STORE");
 const postgres = env.PIXIE_EXECUTION_STORE === "postgres";
 if (postgres && !env.PIXIE_DATABASE_URL) throw new Error("Postgres execution requires PIXIE_DATABASE_URL");
-const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10 }) : undefined;
+const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10, connectionTimeoutMillis: 3000, query_timeout: 3000 }) : undefined;
 // Migrations are an explicit deployment step, never silently applied at startup.
 if (executionPool) await executionPool.query("SELECT 'pixie_execution.reconcile(text,uuid,text,text,text,text)'::regprocedure");
 const executionStore = executionPool ? new PostgresExecutionStore(executionPool) : undefined;
@@ -126,7 +126,17 @@ const postgresWorker = executionStore ? new PostgresWorker({
     return { cdpUrl, secrets, release: async () => { await browsers.closeProfile(profile); } };
   }
 }) : undefined;
+let executionService: ReturnType<typeof startPostgresService> | undefined = undefined;
+let stopping = false;
 const { app, shutdown } = buildApp({
+  readiness: async () => {
+    if (stopping) return false;
+    if (executionPool) {
+      if (!executionService?.isReady()) return false;
+      await executionPool.query("SELECT 1");
+    }
+    return true;
+  },
   accountSecrets,
   db,
   endpointExecution,
@@ -164,9 +174,8 @@ if (existsSync(studioDist)) {
 await app.listen({ port, host: env.GATEWAY_HOST ?? "127.0.0.1" });
 console.log(`gateway api listening on http://127.0.0.1:${port} (engine=${engine}, data=${dataDir})`);
 
-const executionService = executionStore && postgresWorker
+executionService = executionStore && postgresWorker
   ? startPostgresService(executionStore, postgresWorker, () => console.error("Postgres execution cycle failed; retrying after idle interval")) : undefined;
-let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;

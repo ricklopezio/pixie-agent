@@ -27,6 +27,8 @@ export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   fireworksEndpoint?: string;
   studioBaseUrl?: string;
   logger?: boolean;
+  /** Checks execution dependencies without exposing credentials or error details. */
+  readiness?: () => Promise<boolean>;
   supabaseAuth?: SupabaseAuthOptions;
 }
 
@@ -65,6 +67,14 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   });
   reconcilePublicationActivations(options.db);
   app.get("/health", async () => ({ ok: true, time: now() }));
+  app.get("/ready", async (_request, reply) => {
+    let ready = false;
+    try {
+      options.db.prepare("SELECT 1").get();
+      ready = options.readiness ? await options.readiness() : true;
+    } catch { /* Return only availability, never connection details. */ }
+    return reply.code(ready ? 200 : 503).send({ ok: ready });
+  });
   const studio = registerStudioRoutes(app, {
     accountSecrets,
     runs,
