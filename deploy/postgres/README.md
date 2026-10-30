@@ -102,3 +102,19 @@ export PIXIE_TEST_DATABASE_URL=postgresql://postgres:YOUR_LOCAL_TEST_PASSWORD@12
 node --test tests/postgres/migrations.test.mjs
 (cd apps/api && node --test --import tsx test/postgres-execution.test.ts)
 ```
+
+## Backup and restore acceptance
+
+`tests/postgres/restore.test.mjs` creates synthetic completed, uncertain, queued, and reviewed jobs, takes a custom-format `pg_dump` of the private execution schema, and restores it into a newly created disposable database. It compares records and events, then proves that duplicate submission reuses the original job, a held account cannot execute queued work, and PUBLIC still lacks schema access. The matching Postgres container provides both dump and restore binaries. No customer backup is uploaded or checked into the repository.
+
+```sh
+# With the dedicated local acceptance database idle:
+export PIXIE_TEST_POSTGRES_CONTAINER=pixie-postgres-node-test
+node --test tests/postgres/restore.test.mjs
+```
+
+The CI Postgres job runs this after execution acceptance. It uses a temporary restore database and removes its own fixtures afterward.
+
+For an actual deployment, stop admission and workers, fence their browser controllers, and back up the SQLite catalog/identity store as well as Postgres and any local evidence. Preserve the separately managed encryption key and browser-session recovery procedures. Use a protected PostgreSQL service file for credentials rather than placing passwords on a command line. A custom dump of `pixie_execution` contains sensitive request inputs and workflow definitions; store it with restricted permissions and encrypted backup storage. Restore into an isolated database first, preserve schema grants, run the migration checksum check, and compare the captured run/reconciliation records before switching configuration.
+
+**Do not start workers automatically after restoring an older backup.** A job that was queued at backup time might have completed against the external application afterward. Database idempotency cannot detect changes absent from the restored snapshot. Fence old workers and reconcile external state and pending jobs before enabling new execution. An automated restore quarantine/reconciliation workflow, complete SQLite/evidence recovery, and a hosted Supabase recovery drill remain outstanding release gates. This test verifies execution-database fidelity, not end-to-end disaster recovery or any recovery-time guarantee.

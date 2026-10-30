@@ -51,3 +51,7 @@ jobs:
       - name: Verify durable execution, API contracts, and recovery permissions
         working-directory: apps/api
         run: node --test --import tsx test/postgres-execution.test.ts
+      - name: Verify execution backup and restore
+        env:
+          PIXIE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: node --test tests/postgres/restore.test.mjs
