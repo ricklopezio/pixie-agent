@@ -138,3 +138,18 @@ supabase db query --linked --file .pixie/deployment/execution-migrations.sql --o
 This path needs deployment authorization, not an application API key. The bundle takes the same advisory lock as `db:migrate`, validates the same checksums, and commits all pending migrations and ledger entries in one transaction. It rejects unknown, modified, or out-of-order applied migrations. Stop workers and back up an existing installation before upgrades. The local acceptance test injects a failure before commit and verifies that no partial schema survives, then checks repeat application and compatibility with `db:migrate`.
 
 Applying the schema does not configure a runtime database credential, change the execution backend, or migrate SQLite history. Keep `pixie_execution` private and outside PostgREST's exposed schemas. The worker still needs a separate server-only database connection and appropriate grants before selecting Postgres execution.
+
+### Dedicated runtime database role
+
+Use a dedicated non-privileged login for the runtime, separate from the migration owner. After creating that role through your deployment secret-management process, generate the explicit grants (this command does not create or rotate a password):
+
+```sh
+node scripts/postgres-runtime-grants.mjs pixie_runtime > .pixie/deployment/runtime-grants.sql
+supabase db query --linked --file .pixie/deployment/runtime-grants.sql --output json
+```
+
+The grant script refuses superuser, create-role, create-database, bypass-RLS, inherited membership, and schema-owner roles. It grants the existing execution functions, job/account read-write access, append/read access to event/reconciliation records, and event sequence usage. It does not grant schema creation, object ownership, migration-ledger access, DELETE, TRUNCATE, or audit UPDATE. Database-owner administrators remain trusted; this does not make the database cryptographically tamper-proof. The runtime is trusted to validate tenant/account authorization before issuing SQL and retains direct job/account update capability for the current invoker-function design.
+
+Supabase's [connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres) documents custom-role shared-pooler usernames as `ROLE.PROJECT_REF`. Copy the actual pooler host from the project rather than guessing it. Use a verified TLS connection. If the certificate chain needs the project CA, download it from the authenticated dashboard's Database → Settings → SSL configuration and configure your runtime's trust store (for Node, `NODE_EXTRA_CA_CERTS` points to the certificate file before startup). Never disable certificate or hostname verification to make a connection succeed.
+
+The runtime-grants acceptance test uses an isolated PostgreSQL database and role: it executes admission, claim, heartbeat, event append, verification and completion, then verifies schema modification, audit changes/deletion, migration-ledger reads, and TRUNCATE are denied. The temporary database and role are removed afterward.

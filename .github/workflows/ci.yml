@@ -50,6 +50,8 @@ jobs:
         run: node --test tests/postgres/migrations.test.mjs
       - name: Verify Supabase migration bundle
         run: node --test tests/postgres/migration-bundle.test.mjs
+      - name: Verify runtime database privileges
+        run: node --test tests/postgres/runtime-grants.test.mjs
       - name: Verify durable execution, API contracts, and recovery permissions
         working-directory: apps/api
         run: node --test --import tsx test/postgres-execution.test.ts
