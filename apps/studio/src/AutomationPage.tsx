@@ -621,6 +621,7 @@ function TestTab({ automation, accounts, changed }: { automation: Automation; ac
 
 function PublishTab({ automation, changed }: { automation: Automation; changed: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [exported, setExported] = useState<ReviewExport | null>(null);
   const [publication, setPublication] = useState<{
     runtimeServiceId: string | null;
@@ -640,9 +641,21 @@ function PublishTab({ automation, changed }: { automation: Automation; changed: 
   useEffect(() => {
     api<typeof contract>("GET", `/studio/automations/${automation.id}/contract`).then(setContract).catch(() => setContract(null));
   }, [automation]);
+  const publicationPending = publication?.activations.some(item => ["staged", "smoked"].includes(item.state)) ?? false;
   useEffect(() => {
-    api<typeof publication>("GET", `/studio/automations/${automation.id}/publications`).then(setPublication).catch(() => setPublication(null));
-  }, [automation.id, automation.revisions.length]);
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const history = await api<typeof publication>("GET", `/studio/automations/${automation.id}/publications`);
+        if (!disposed) setPublication(history);
+      } catch (e) {
+        if (!disposed) setError(e instanceof ApiError ? JSON.stringify(e.body) : String(e));
+      }
+    };
+    void refresh();
+    const timer = publicationPending ? setInterval(() => void refresh(), 3000) : undefined;
+    return () => { disposed = true; if (timer) clearInterval(timer); };
+  }, [automation.id, automation.revisions.length, publicationPending]);
   return (
     <>
       <div className="panel">
@@ -670,6 +683,20 @@ function PublishTab({ automation, changed }: { automation: Automation; changed: 
               <li>{activation.activatedAt ? `Binding switched ${new Date(activation.activatedAt).toLocaleString()}` : "Binding not switched"}</li>
             </ol>
             {activation.failure && <p className="error">{activation.failure}</p>}
+            {activation.id === publication.activations[0]?.id && ["failed", "abandoned"].includes(activation.state) && automation.definition.effect === "read" && <>
+              <p className="muted">After resolving the failure, retry a fresh smoke test of this exact artifact. The current binding stays unchanged until it passes.</p>
+              <button disabled={retrying || publicationPending} onClick={async () => {
+                setRetrying(true);
+                setError(null);
+                try {
+                  await api("POST", `/studio/activations/${activation.id}/retry`);
+                  setPublication(await api<typeof publication>("GET", `/studio/automations/${automation.id}/publications`));
+                } catch (e) {
+                  setError(e instanceof ApiError ? JSON.stringify(e.body) : String(e));
+                } finally { setRetrying(false); }
+              }}>{retrying ? "Starting smoke test…" : "Retry smoke test"}</button>
+            </>}
+
           </div>
         ))}
         {publication && !publication.activations.length && <p className="muted">No publication activations yet.</p>}
