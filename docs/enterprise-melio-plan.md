@@ -45,4 +45,4 @@ Deliver all four operations through CLI, REST/OpenAPI, MCP, and Studio using the
 
 ## Next access step
 
-Melio's create-account page requires a new password and acceptance of its Terms of Service. The account owner must complete credential creation and account acceptance before authenticated portal discovery. DevMail is available for the subsequent authorized verification-code lookup. Application account creation is separate from enabling any payment or financial account functionality.
+The user authorized creating the Melio account and retrieving its verification code through DevMail. The pending prerequisite is selecting the intended DevMail inbox (rl, ac, or rv). After that selection, proceed with the authorized signup; request any required business identity details that cannot be established from the user's information. Application account creation is separate from enabling payment or financial account functionality. No authenticated Melio CRUD evidence exists yet.

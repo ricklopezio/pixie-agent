@@ -16,3 +16,20 @@ test('Supabase identities require allowlisting and are revalidated, not persiste
   assert.equal((db.prepare('SELECT COUNT(*) as n FROM api_keys').get() as {n:number}).n,0);
  } finally {await app.close();db.close();}
 });
+
+test('hosted client account scopes are explicit and never grant an unlisted user access', async () => {
+ const {parseClientAccountScopes} = await import('../src/supabase-auth.js');
+ const app=Fastify(); const db=openDatabase(':memory:'); let id='client';
+ const scopes=parseClientAccountScopes('{"client":["acct_melio"],"denied":[],"stranger":["acct_melio"]}');
+ registerSupabaseAuth(app,{url:'https://example.supabase.co',publicKey:'public',ownerId:'owner',clientIds:['client','denied'],clientAccountScopes:scopes,
+   fetcher:async()=>new Response(JSON.stringify({id}))});
+ app.get('/who',async(req,reply)=>authenticate(db,req) ?? reply.code(401).send({error:'denied'}));
+ const get=()=>app.inject({url:'/who',headers:{authorization:'Bearer eyJ.fixture.signature'}});
+ try {
+  assert.deepEqual((await get()).json().accountIds,['acct_melio']);
+  id='denied'; assert.deepEqual((await get()).json().accountIds,[]);
+  id='stranger'; assert.equal((await get()).statusCode,401);
+  id='owner'; assert.equal((await get()).json().accountIds,undefined);
+  for(const value of ['not-json','[]','null','{"client":"all"}','{"client":[1]}']) assert.throws(()=>parseClientAccountScopes(value),/JSON object/);
+ } finally {await app.close();db.close();}
+});

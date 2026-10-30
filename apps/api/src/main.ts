@@ -1,3 +1,4 @@
+import { parseClientAccountScopes } from './supabase-auth.js';
 import { AccountSecrets } from "./account-secrets.js";
 import { createApiKey, hashToken } from "./auth.js";
 import { Pool } from "pg";
@@ -153,7 +154,7 @@ const { app, shutdown } = buildApp({
   fireworksApiKey: env.FIREWORKS_API_KEY,
   fireworksEndpoint: env.PIXIE_FIREWORKS_ENDPOINT,
   logger: env.GATEWAY_LOG !== "0",
-  ...(env.SUPABASE_URL && env.SUPABASE_PUBLIC_KEY ? { supabaseAuth: { url: env.SUPABASE_URL, publicKey: env.SUPABASE_PUBLIC_KEY, ownerId: env.SUPABASE_OWNER_ID, operatorIds: (env.SUPABASE_OPERATOR_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean), clientIds: (env.SUPABASE_CLIENT_IDS ?? "").split(",").filter(Boolean) } } : {}),
+  ...(env.SUPABASE_URL && env.SUPABASE_PUBLIC_KEY ? { supabaseAuth: { url: env.SUPABASE_URL, publicKey: env.SUPABASE_PUBLIC_KEY, ownerId: env.SUPABASE_OWNER_ID, operatorIds: (env.SUPABASE_OPERATOR_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean), clientAccountScopes: parseClientAccountScopes(env.SUPABASE_CLIENT_ACCOUNT_SCOPES), clientIds: (env.SUPABASE_CLIENT_IDS ?? "").split(",").filter(Boolean) } } : {}),
   selectEngine
 });
 

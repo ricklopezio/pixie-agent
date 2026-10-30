@@ -166,7 +166,7 @@ The Edge Function starts a job and returns its ID; callers poll status and retri
 | Component | Configuration and responsibility |
 |---|---|
 | Supabase Auth | `SUPABASE_URL`, `SUPABASE_PUBLIC_KEY`, `SUPABASE_OWNER_ID`; optional client allowlist. Each customer uses its own project. |
-| Supabase Edge Function | Secrets: `PIXIE_WORKER_URL`, `PIXIE_PROXY_SECRET`, `PIXIE_OWNER_ID`; optional `PIXIE_CLIENT_IDS`. Forwards authorized requests to Render. |
+| Supabase Edge Function | Secrets: `PIXIE_WORKER_URL`, `PIXIE_PROXY_SECRET`, `PIXIE_OWNER_ID`; optional `PIXIE_CLIENT_IDS` and `PIXIE_OPERATOR_IDS`. Forwards authorized requests to Render. |
 | Render runtime | `PIXIE_HOSTED=1`, matching `PIXIE_PROXY_SECRET`, `PIXIE_SECRET_ENCRYPTION_KEY`, Supabase Auth settings, and a persistent disk at `/var/data`. Set `GATEWAY_PUBLIC_URL` to the Supabase function URL and `GATEWAY_STUDIO_URL` to hosted Studio. |
 | TypeSafe / Jev | Set server-side `TYPESAFE_API_KEY` or `JEV_API_KEY` for `GATEWAY_ENGINE=live`. Do not place it in browser bundles or workflow definitions. |
 | Browserbase | Server-side `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`. Stores reusable authenticated browser contexts. |

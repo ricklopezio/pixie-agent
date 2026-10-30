@@ -9,10 +9,11 @@ const fixture = {
 };
 test('Render deployment forwards private runtime configuration without leaking it into build settings', () => {
   const values = renderEnvironment({...fixture, PIXIE_EXECUTION_STORE: 'postgres', PIXIE_DATABASE_URL: 'postgres://fixture',
-    SUPABASE_OPERATOR_IDS: 'operator-fixture', RENDER_API_KEY: 'deployment-only', DEVMAIL_PASS: 'not-forwarded'});
+    SUPABASE_OPERATOR_IDS: 'operator-fixture', SUPABASE_CLIENT_ACCOUNT_SCOPES: '{"client":["acct_melio"]}', RENDER_API_KEY: 'deployment-only', DEVMAIL_PASS: 'not-forwarded'});
   assert.equal(values.PIXIE_SECRET_ENCRYPTION_KEY, fixture.PIXIE_SECRET_ENCRYPTION_KEY);
   assert.equal(values.PIXIE_DATABASE_URL, 'postgres://fixture');
   assert.equal(values.SUPABASE_OPERATOR_IDS, 'operator-fixture');
+  assert.equal(values.SUPABASE_CLIENT_ACCOUNT_SCOPES, '{"client":["acct_melio"]}');
   assert.equal(values.TYPESAFE_API_KEY, fixture.JEV_API_KEY);
   assert.equal(values.RENDER_API_KEY, undefined);
   assert.equal(values.DEVMAIL_PASS, undefined);
