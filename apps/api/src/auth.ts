@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { now } from "./db.js";
 
-export type Role = "developer" | "client";
+export type Role = "owner" | "operator" | "developer" | "client";
 
 export interface Principal {
   keyId: string;
@@ -34,7 +34,7 @@ export function requireRole(db: DatabaseSync, role: Role | "any") {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = authenticate(db, request);
     if (!principal) return reply.code(401).send({ error: "missing or invalid bearer token" });
-    if (role !== "any" && principal.role !== role && !(role === "client" && principal.role === "developer" && request.supabasePrincipal)) return reply.code(403).send({ error: `requires a ${role} key` });
+    if (role !== "any" && principal.role !== role && !(role === "developer" && principal.role === "owner") && !(role === "client" && ["owner", "developer"].includes(principal.role) && request.supabasePrincipal)) return reply.code(403).send({ error: `requires a ${role} key` });
     request.principal = principal;
   };
 }

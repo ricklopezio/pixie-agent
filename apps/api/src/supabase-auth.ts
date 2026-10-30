@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Principal } from './auth.js';
-export interface SupabaseAuthOptions { url: string; publicKey: string; ownerId?: string; clientIds?: string[]; tenantId?: string; fetcher?: typeof fetch }
+export interface SupabaseAuthOptions { url: string; publicKey: string; ownerId?: string; clientIds?: string[]; operatorIds?: string[]; tenantId?: string; fetcher?: typeof fetch }
 /** Customer installation allowlist. Authentication alone never grants access. */
 export function registerSupabaseAuth(app: FastifyInstance, options: SupabaseAuthOptions) {
  const url = new URL(options.url);
@@ -15,7 +15,7 @@ export function registerSupabaseAuth(app: FastifyInstance, options: SupabaseAuth
    if (!response.ok) return;
    const user=await response.json() as {id?:string};
    if (!user.id) return;
-   const role=user.id===options.ownerId ? 'developer' : options.clientIds?.includes(user.id) ? 'client' : null;
+   const role=user.id===options.ownerId ? 'owner' : options.operatorIds?.includes(user.id) ? 'operator' : options.clientIds?.includes(user.id) ? 'client' : null;
    if (!role) return;
    req.supabasePrincipal={keyId:`supabase:${user.id}:${role}`,tenantId:options.tenantId ?? 'tenant_demo',role,name:'Supabase user'};
   } catch { /* Fail closed; no remote errors or tokens enter logs. */ }

@@ -1,3 +1,4 @@
+import { createApiKey, hashToken } from "./auth.js";
 import { Pool } from "pg";
 import type { RunManagerOptions } from "./runs.js";
 import { PostgresExecutionStore } from "./postgres-execution.js";
@@ -46,6 +47,13 @@ bootstrap(
 if (env.PIXIE_LEMONADE_CONTEXT_ID) {
   db.prepare(`INSERT OR IGNORE INTO accounts (id,tenant_id,name,portal_origin,provider,environment,auth_required_signals,created_at) VALUES ('acct_lemonade','tenant_demo','Lemonade renters insurance','https://www.lemonade.com/login#email','browserbase','production',?,?)`).run(JSON.stringify([{kind:'urlMatches',pattern:'/login'}]),new Date().toISOString());
   db.prepare(`INSERT OR IGNORE INTO connections (id,account_id,environment,provider,state,context_id,context_status) VALUES ('lemonade-production','acct_lemonade','production','browserbase','connected',?,'active')`).run(env.PIXIE_LEMONADE_CONTEXT_ID);
+}
+
+// Local installations opt in to an owner key; existing developer keys are never promoted.
+if (env.GATEWAY_OWNER_TOKEN) {
+  const existing = db.prepare('SELECT role,tenant_id FROM api_keys WHERE token_hash=?').get(hashToken(env.GATEWAY_OWNER_TOKEN)) as {role: string; tenant_id: string} | undefined;
+  if (existing && (existing.role !== 'owner' || existing.tenant_id !== 'tenant_demo')) throw new Error('GATEWAY_OWNER_TOKEN must be a distinct owner key');
+  if (!existing) createApiKey(db, 'tenant_demo', 'installation owner', 'owner', env.GATEWAY_OWNER_TOKEN);
 }
 
 // One dedicated Chrome profile per account under browser-data/<accountId> (plus one for the Studio recorder);
@@ -133,7 +141,7 @@ const { app, shutdown } = buildApp({
   fireworksApiKey: env.FIREWORKS_API_KEY,
   fireworksEndpoint: env.PIXIE_FIREWORKS_ENDPOINT,
   logger: env.GATEWAY_LOG !== "0",
-  ...(env.SUPABASE_URL && env.SUPABASE_PUBLIC_KEY ? { supabaseAuth: { url: env.SUPABASE_URL, publicKey: env.SUPABASE_PUBLIC_KEY, ownerId: env.SUPABASE_OWNER_ID, clientIds: (env.SUPABASE_CLIENT_IDS ?? "").split(",").filter(Boolean) } } : {}),
+  ...(env.SUPABASE_URL && env.SUPABASE_PUBLIC_KEY ? { supabaseAuth: { url: env.SUPABASE_URL, publicKey: env.SUPABASE_PUBLIC_KEY, ownerId: env.SUPABASE_OWNER_ID, operatorIds: (env.SUPABASE_OPERATOR_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean), clientIds: (env.SUPABASE_CLIENT_IDS ?? "").split(",").filter(Boolean) } } : {}),
   selectEngine
 });
 

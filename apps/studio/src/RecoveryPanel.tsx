@@ -15,7 +15,7 @@ export function RecoveryPanel({ runId, recovery, onReviewed }: {
       <p>Controller evidence: {recovery.fencingEvidence}</p>
       <p>External state evidence: {recovery.stateEvidence}</p>
       {recovery.held && <p>Other runs on this account still require review.</p>}
-    </> : recovery.eligible ? <form onSubmit={async e => {
+    </> : !recovery.canReview ? <p>An owner or operator must submit this recovery review.</p> : recovery.eligible ? <form onSubmit={async e => {
       e.preventDefault();
       const form = new FormData(e.currentTarget);
       setBusy(true); setError(null);

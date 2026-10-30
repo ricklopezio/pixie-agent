@@ -165,17 +165,19 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       const reviewBody = { outcome: 'not_applied', fencingEvidence: 'fixture: controller terminated',
         stateEvidence: 'fixture: unchanged record read back', controllerStopped: true, externalStateChecked: true };
       assert.equal((await call(app.app, TOKENS.client, 'POST', recoveryPath, reviewBody)).status, 403);
-      const otherDeveloper = createApiKey(app.db, 'tenant_other', 'other developer', 'developer').token;
+      const otherDeveloper = createApiKey(app.db, 'tenant_other', 'other owner', 'owner').token;
+      const operator = createApiKey(app.db, 'tenant_demo', 'operator', 'operator').token;
+      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, reviewBody)).status, 403);
       assert.equal((await call(app.app, otherDeveloper, 'POST', recoveryPath, reviewBody)).status, 404);
-      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, { ...reviewBody, controllerStopped: false })).status, 400);
-      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, { ...reviewBody, stateEvidence: '   ' })).status, 400);
+      assert.equal((await call(app.app, operator, 'POST', recoveryPath, { ...reviewBody, controllerStopped: false })).status, 400);
+      assert.equal((await call(app.app, operator, 'POST', recoveryPath, { ...reviewBody, stateEvidence: '   ' })).status, 400);
       const heldView = await call(app.app, TOKENS.developer, 'GET', `/studio/runs/${uncertain.job.id}`);
       assert.equal((heldView.json.recovery as { held: boolean }).held, true);
-      const reviewed = await call(app.app, TOKENS.developer, 'POST', recoveryPath, reviewBody);
+      const reviewed = await call(app.app, operator, 'POST', recoveryPath, reviewBody);
       assert.equal(reviewed.status, 200);
       assert.equal((reviewed.json.recovery as { held: boolean }).held, false);
       assert.ok((reviewed.json.recovery as { actorId: string }).actorId);
-      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, reviewBody)).status, 409);
+      assert.equal((await call(app.app, operator, 'POST', recoveryPath, reviewBody)).status, 409);
       assert.equal((await store.get('tenant_demo', uncertain.job.id))?.state, 'needs_review');
       const address = await app.app.listen({ host: '127.0.0.1', port: 0 });
       await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`), {

@@ -125,13 +125,19 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
 
   app.register(async (studio) => {
     studio.addHook("preHandler", async (req, reply) => {
-      if (req.url.startsWith("/studio/connections")) {
-        const principal = authenticate(db, req);
-        if (!principal) return reply.code(401).send({ error: "missing or invalid bearer token" });
-        if (principal.role !== "developer") return reply.code(404).send({ error: "not found" });
+      const principal = authenticate(db, req);
+      if (!principal) return reply.code(401).send({ error: "missing or invalid bearer token" });
+      const path = req.url.split('?')[0]!;
+      if (principal.role === 'operator') {
+        const read = req.method === 'GET' && (/^\/studio\/(me|accounts|automations)$/.test(path) || /^\/studio\/(runs|connections)(\/|$)/.test(path));
+        const control = req.method === 'POST' && /^\/studio\/runs\/[^/]+\/(resume|cancel|reconcile)$/.test(path);
+        const login = req.method === 'POST' && /^\/studio\/connections\/[^/]+\/(connect|input|resume|disconnect)$/.test(path);
+        if (!read && !control && !login) return reply.code(403).send({ error: 'operator access does not include authoring or key administration' });
         req.principal = principal;
         return;
       }
+      if (path.endsWith('/reconcile') && principal.role !== 'owner') return reply.code(403).send({ error: 'recovery requires an owner or operator' });
+      if (path.startsWith('/studio/connections') && !['owner','developer'].includes(principal.role)) return reply.code(404).send({ error: 'not found' });
       return requireRole(db, "developer")(req, reply);
     });
 
@@ -170,8 +176,11 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       }
       return { stored: Object.keys(req.body) };
     });
-    studio.post<{ Body: { name: string; role?: "client" | "developer" } }>("/studio/api-keys", async (req, reply) => {
-      const created = createApiKey(db, req.principal.tenantId, req.body.name, req.body.role ?? "client");
+    studio.post<{ Body: { name: string; role?: "owner" | "operator" | "client" | "developer" } }>("/studio/api-keys", async (req, reply) => {
+      const role = req.body.role ?? 'client';
+      if (!['owner','operator','developer','client'].includes(role)) return reply.code(400).send({ error: 'invalid role' });
+      if (['owner','operator'].includes(role) && req.principal.role !== 'owner') return reply.code(403).send({ error: 'only an owner can issue elevated keys' });
+      const created = createApiKey(db, req.principal.tenantId, req.body.name, role);
       return reply.code(201).send(created);
     });
 
@@ -877,7 +886,10 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
     });
     studio.get<{ Params: { runId: string } }>("/studio/runs/:runId", async (req, reply) => {
       const hosted = await ctx.execution?.evidence(req.params.runId, req.principal.tenantId);
-      if (hosted) return { ...hosted, recovery: await ctx.execution!.recovery(req.params.runId, req.principal.tenantId) };
+      if (hosted) return { ...hosted, recovery: {
+        ...await ctx.execution!.recovery(req.params.runId, req.principal.tenantId),
+        canReview: ['owner','operator'].includes(req.principal.role)
+      } };
       const run = ctx.runs.get(req.params.runId);
       if (!run || run.tenant_id !== req.principal.tenantId) return reply.code(404).send({ error: "not found" });
       return runEvidence(db, ctx.runs, run, `/studio/runs/${run.id}/evidence`);
@@ -900,6 +912,7 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
         controllerStopped: { const: true }, externalStateChecked: { const: true }
       }
     } } }, async (req, reply) => {
+      if (!['owner','operator'].includes(req.principal.role)) return reply.code(403).send({ error: 'recovery requires an owner or operator' });
       if (!ctx.execution) return reply.code(409).send({ error: 'reviewed recovery requires Postgres execution' });
       const result = await ctx.execution.reconcile(req.params.runId, req.principal.tenantId, {
         actorId: req.principal.keyId, outcome: req.body.outcome,

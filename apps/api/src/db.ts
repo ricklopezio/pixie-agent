@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS run_snapshots (run_id TEXT PRIMARY KEY, definition TE
 CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
-  token_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK (role IN ('developer','client')), created_at TEXT NOT NULL);
+  token_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK (role IN ('owner','operator','developer','client')), created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL, portal_origin TEXT NOT NULL,
   provider TEXT NOT NULL DEFAULT 'local' CHECK (provider IN ('local','browserbase')),
@@ -183,8 +183,25 @@ export function openDatabase(path: string): DatabaseSync {
   ensureColumn(db, "publication_activations", "artifact_reused", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "publication_activations", "smoked_at", "TEXT");
   ensureColumn(db, "publication_activations", "activated_at", "TEXT");
+  upgradeApiKeyRoles(db);
   upgradeRepairCandidates(db);
   return db;
+}
+
+function upgradeApiKeyRoles(db: DatabaseSync): void {
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='api_keys'").get() as { sql: string };
+  if (schema.sql.includes("'operator'")) return;
+  // No tables reference api_keys: identities are retained verbatim in audit rows.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`CREATE TABLE api_keys_roles (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK (role IN ('owner','operator','developer','client')), created_at TEXT NOT NULL);
+      INSERT INTO api_keys_roles SELECT * FROM api_keys;
+      DROP TABLE api_keys;
+      ALTER TABLE api_keys_roles RENAME TO api_keys;
+      COMMIT;`);
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 
 function upgradeRepairCandidates(db: DatabaseSync): void {
