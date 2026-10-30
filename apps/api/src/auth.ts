@@ -25,7 +25,7 @@ export function authenticate(db: DatabaseSync, request: FastifyRequest): Princip
   const header = request.headers.authorization;
   if (!header?.startsWith("Bearer ")) return null;
   const row = db
-    .prepare(`SELECT id, tenant_id, role, name FROM api_keys WHERE token_hash = ?`)
+    .prepare(`SELECT id, tenant_id, role, name FROM api_keys WHERE token_hash = ? AND revoked_at IS NULL`)
     .get(hashToken(header.slice(7).trim())) as { id: string; tenant_id: string; role: Role; name: string } | undefined;
   return row ? { keyId: row.id, tenantId: row.tenant_id, role: row.role, name: row.name } : null;
 }

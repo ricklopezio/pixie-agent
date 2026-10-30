@@ -184,6 +184,28 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       return reply.code(201).send(created);
     });
 
+    studio.get('/studio/api-keys', async (req, reply) => {
+      if (req.principal.role !== 'owner') return reply.code(403).send({ error: 'key administration requires an owner' });
+      return db.prepare(`SELECT id,name,role,created_at AS createdAt,revoked_at AS revokedAt
+        FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC`).all(req.principal.tenantId);
+    });
+    studio.post<{ Params: { id: string } }>('/studio/api-keys/:id/revoke', async (req, reply) => {
+      if (req.principal.role !== 'owner') return reply.code(403).send({ error: 'key administration requires an owner' });
+      if (req.params.id === req.principal.keyId) return reply.code(409).send({ error: 'use a different owner identity to revoke your current key' });
+      const key = db.prepare('SELECT id,revoked_at FROM api_keys WHERE id=? AND tenant_id=?').get(req.params.id, req.principal.tenantId) as {id: string; revoked_at: string | null} | undefined;
+      if (!key) return reply.code(404).send({ error: 'key not found' });
+      if (key.revoked_at) return { revoked: true, revokedAt: key.revoked_at };
+      const at = now();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('UPDATE api_keys SET revoked_at=? WHERE id=? AND tenant_id=?').run(at,key.id,req.principal.tenantId);
+        db.prepare('INSERT INTO key_audit(id,tenant_id,key_id,actor_id,action,at) VALUES (?,?,?,?,?,?)')
+          .run(randomUUID(),req.principal.tenantId,key.id,req.principal.keyId,'revoked',at);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+      return { revoked: true, revokedAt: at };
+    });
+
     studio.get("/studio/connections", async (req) =>
       db.prepare(`SELECT c.id, c.account_id AS accountId, a.name AS accountName, c.environment, c.provider, c.state,
         c.context_status AS contextStatus, c.last_verified_at AS lastVerifiedAt

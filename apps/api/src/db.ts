@@ -184,6 +184,10 @@ export function openDatabase(path: string): DatabaseSync {
   ensureColumn(db, "publication_activations", "smoked_at", "TEXT");
   ensureColumn(db, "publication_activations", "activated_at", "TEXT");
   upgradeApiKeyRoles(db);
+  ensureColumn(db, 'api_keys', 'revoked_at', 'TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS key_audit (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, key_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL);`);
   upgradeRepairCandidates(db);
   return db;
 }

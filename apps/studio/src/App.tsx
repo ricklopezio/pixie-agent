@@ -1,3 +1,5 @@
+import { AccessKeys } from "./AccessKeys";
+import { OperatorHome } from "./OperatorHome";
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { hostedAuth, signIn, apiUrl, api, ApiError, getClientToken, getToken, setClientToken, setToken, type Account, type Automation, type Connection, type Run, type SpendSummary } from "./api";
 import { AutomationPage } from "./AutomationPage";
@@ -58,7 +60,7 @@ export function App() {
       <div className="main" style={{ maxWidth: 520, margin: "60px auto" }}>
         <div className="panel">
           <h2>Pixie Studio</h2>
-          <p className="muted">{hostedAuth ? "Sign in with your Pixie Supabase account." : "Sign in with your local developer API key."}</p>
+          <p className="muted">{hostedAuth ? "Sign in with your Pixie Supabase account." : "Sign in with your local owner, operator, or developer API key."}</p>
           <form
             className="row"
             onSubmit={async (e) => {
@@ -88,10 +90,10 @@ export function App() {
           {me.name} · {me.tenantId}
         </div>
         <a className={`item ${route.page === "home" ? "active" : ""}`} onClick={() => navigate("/")}>
-          Automations
+          {me.role === "operator" ? "Operations" : "Automations"}
         </a>
         <div className="muted" style={{ fontSize: 12, margin: "12px 0 4px" }}>Recent</div>
-        {automations.map((a) => (
+        {me.role !== "operator" && automations.map((a) => (
           <a key={a.id} className={`item ${route.page === "automation" && route.id === a.id ? "active" : ""}`} onClick={() => navigate(`/automations/${a.id}`)}>
             {a.name} <span className="badge">{a.state}</span>
           </a>
@@ -110,8 +112,9 @@ export function App() {
         </div>
       </aside>
       <main className="main"><div className="workspace-bar"><span>WORKSPACE / {route.page === "run" ? "RUN INSPECTOR" : route.page === "automation" ? "AUTOMATION" : "OVERVIEW"}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
-        {route.page === "home" && <Home automations={automations} accounts={accounts} refresh={refresh} />}
-        {route.page === "automation" && <AutomationPage id={route.id} tab={route.tab} accounts={accounts} publicApiUrl={me.publicApiUrl} onChanged={refresh} />}
+        {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <><Home automations={automations} accounts={accounts} refresh={refresh} />{me.role === "owner" && <AccessKeys />}</>)}
+        {route.page === "automation" && me.role === "operator" && <p>Open Operations to inspect runs. Workflow authoring requires developer access.</p>}
+        {route.page === "automation" && me.role !== "operator" && <AutomationPage id={route.id} tab={route.tab} accounts={accounts} publicApiUrl={me.publicApiUrl} onChanged={refresh} />}
         {route.page === "run" && <RunInspector runId={route.runId} />}
         {route.page === "connection" && <ConnectionHandoff id={route.id} />}
       </main>

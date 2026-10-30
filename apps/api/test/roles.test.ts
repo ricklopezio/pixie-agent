@@ -21,6 +21,23 @@ test('owner and operator permissions do not promote developers or permit operato
     assert.equal((await call(app.app, TOKENS.developer, 'POST', '/studio/api-keys', { name: 'escalation', role: 'operator' })).status, 403);
     assert.equal((await call(app.app, owner, 'POST', '/studio/api-keys', { name: 'operator', role: 'operator' })).status, 201);
     assert.equal((await call(app.app, owner, 'POST', '/studio/api-keys', { name: 'invalid', role: 'superuser' })).status, 400);
+    const issued = createApiKey(app.db, 'tenant_demo', 'temporary operator', 'operator');
+    const foreign = createApiKey(app.db, 'tenant_other', 'foreign operator', 'operator');
+    assert.equal((await call(app.app, issued.token, 'GET', '/studio/me')).status, 200);
+    assert.equal((await call(app.app, TOKENS.developer, 'GET', '/studio/api-keys')).status, 403);
+    assert.equal((await call(app.app, operator, 'POST', `/studio/api-keys/${issued.id}/revoke`)).status, 403);
+    assert.equal((await call(app.app, owner, 'POST', `/studio/api-keys/${foreign.id}/revoke`)).status, 404);
+    const own = (await call(app.app, owner, 'GET', '/studio/api-keys'));
+    assert.equal(own.status, 200);
+    assert.ok(!JSON.stringify(own.json).includes('token_hash'));
+    assert.ok(!JSON.stringify(own.json).includes(issued.token));
+    const revoked = await call(app.app, owner, 'POST', `/studio/api-keys/${issued.id}/revoke`);
+    assert.equal(revoked.status, 200);
+    assert.equal((await call(app.app, issued.token, 'GET', '/studio/me')).status, 401);
+    assert.equal((await call(app.app, owner, 'POST', `/studio/api-keys/${issued.id}/revoke`)).status, 200);
+    assert.equal((app.db.prepare('SELECT count(*) as n FROM key_audit WHERE key_id=?').get(issued.id) as {n: number}).n, 1);
+    const ownerId = (app.db.prepare("SELECT id FROM api_keys WHERE name='owner'").get() as {id: string}).id;
+    assert.equal((await call(app.app, owner, 'POST', `/studio/api-keys/${ownerId}/revoke`)).status, 409);
     assert.equal((await call(app.app, TOKENS.developer, 'GET', '/studio/me')).json.role, 'developer');
   } finally { await app.shutdown(); app.db.close(); }
 });
