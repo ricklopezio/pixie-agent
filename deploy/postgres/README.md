@@ -40,4 +40,15 @@ PIXIE_TEST_DATABASE_URL=postgresql://postgres:pixie-local-test-only@127.0.0.1:PO
 
 The opt-in test applies migrations, submits twelve duplicate requests concurrently through the actual Node adapter, races eight worker claims, checks tenant-scoped reads, and verifies fenced completion. It cleans up its synthetic tenant. Use an otherwise empty dedicated database because worker claims are global. The normal API suite skips this test when `PIXIE_TEST_DATABASE_URL` is absent. This proves the adapter's database path, not runtime integration or a Melio workflow.
 
-`PostgresWorker` now bridges this store to the existing `WorkerRunner` protocol. It prepares a trusted session, renews its lease, cancels on lease loss/deadline, independently verifies extraction, releases the browser controller, then persists a fenced result. Failed session cleanup leaves the job for expiry recovery instead of releasing the account for another run. The integration test exercises successful/rejected extraction, login-required reads, and lease-loss cancellation using the test worker against real Postgres. The public gateway, session resolver, full event/evidence persistence, recovery controls, and service loop still need wiring. Real-browser execution on this path is not yet verified.
+`PostgresWorker` now bridges this store to the existing `WorkerRunner` protocol. It prepares a trusted session, renews its lease, cancels on lease loss/deadline, independently verifies extraction, releases the browser controller, then persists a fenced result. Failed session cleanup leaves the job for expiry recovery instead of releasing the account for another run. The integration test exercises successful/rejected extraction, login-required reads, and lease-loss cancellation using the test worker against real Postgres. The public gateway, session resolver, full event/evidence persistence, recovery controls, and service loop still need wiring. Real-browser read execution was verified with the Hacker News harness below (30 live stories, accepted result). Melio mutations and the public API path remain unverified.
+
+## Real browser acceptance run
+
+After the normal repository build and `npm run worker:sync`, use the same disposable database URL from the repository root:
+
+```sh
+PIXIE_TEST_DATABASE_URL=postgresql://postgres:pixie-local-test-only@127.0.0.1:PORT/pixie_test \
+  node --import tsx scripts/demo-postgres-hn.ts
+```
+
+This submits a read-only Hacker News snapshot to Postgres and runs the actual Python browser worker against dedicated local Chrome. Scripted mode avoids model calls while still fetching live pages. The run closes its browser before storing the accepted result, keeps its job in Postgres for inspection, and writes evidence/result files under ignored `.pixie/postgres-hn/`. It requires an idle acceptance queue and does not use the public API or Studio. This is an execution-backend acceptance harness, not the completed enterprise CLI.
