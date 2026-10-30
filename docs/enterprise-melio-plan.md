@@ -46,3 +46,7 @@ Deliver all four operations through CLI, REST/OpenAPI, MCP, and Studio using the
 ## Next access step
 
 The user authorized creating the Melio account and retrieving its verification code through DevMail. The pending prerequisite is selecting the intended DevMail inbox (rl, ac, or rv). After that selection, proceed with the authorized signup; request any required business identity details that cannot be established from the user's information. Application account creation is separate from enabling payment or financial account functionality. No authenticated Melio CRUD evidence exists yet.
+
+## Hosted execution staging evidence
+
+On October 29, 2026 (local time), the linked customer Supabase project received migrations 001–006 using the checksummed transaction bundle. A follow-up remote query confirmed six ledger entries, zero jobs, the reconciliation function installed, and no schema USAGE for either `anon` or `authenticated`. Render still uses the prior SQLite runtime configuration and `/health`; its PostgreSQL connection, encryption key, offline secret migration, and deployment remain pending. Schema installation is staging progress, not hosted execution acceptance.

@@ -7,10 +7,10 @@ import { Pool } from 'pg';
 const migrationsDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../deploy/postgres');
 
 /** One connection owns the advisory lock; schema changes and ledger entry commit together. */
-export async function migratePostgres(pool, directory = migrationsDirectory) {
+export async function loadMigrations(directory = migrationsDirectory) {
   const files = (await readdir(directory)).filter(name => /^\d{3}_[a-z_]+\.sql$/.test(name)).sort();
   if (!files.length) throw new Error('No execution migrations found');
-  const migrations = await Promise.all(files.map(async name => {
+  return Promise.all(files.map(async name => {
     const source = await readFile(resolve(directory, name), 'utf8');
     // Repository migrations have a transaction wrapper for direct psql usage.
     // Own that transaction here so the checksum ledger commits with the DDL.
@@ -24,6 +24,10 @@ export async function migratePostgres(pool, directory = migrationsDirectory) {
     }
     return { name, body, checksum: createHash('sha256').update(source).digest('hex') };
   }));
+}
+
+export async function migratePostgres(pool, directory = migrationsDirectory) {
+  const migrations = await loadMigrations(directory);
   const client = await pool.connect();
   let locked = false;
   const applied = [];

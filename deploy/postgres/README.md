@@ -124,3 +124,17 @@ For an actual deployment, stop admission and workers, fence their browser contro
 Use `GET /ready` for the runtime's deployment health check. It checks the local catalog database and, in Postgres mode, the execution service state and a live database query. It returns HTTP 503 during startup before the worker is ready, after a failed execution cycle until a successful recovery check, and during shutdown. Database query and connection acquisition have three-second timeouts. Responses expose only an availability boolean, never database error details.
 
 `GET /health` remains process liveness. Readiness does not prove that an external portal, model provider, or account session is available; those failures are tracked per run. The Render provisioning script uses `/ready` for new services. Existing services must have their health-check path updated separately; changing this source does not update deployed settings.
+
+### Linked Supabase migration path
+
+When the Supabase CLI is authenticated and linked to the intended customer project, generate and inspect the migration bundle before applying it through the Management API:
+
+```sh
+mkdir -p .pixie/deployment
+node scripts/postgres-migration-bundle.mjs > .pixie/deployment/execution-migrations.sql
+supabase db query --linked --file .pixie/deployment/execution-migrations.sql --output json
+```
+
+This path needs deployment authorization, not an application API key. The bundle takes the same advisory lock as `db:migrate`, validates the same checksums, and commits all pending migrations and ledger entries in one transaction. It rejects unknown, modified, or out-of-order applied migrations. Stop workers and back up an existing installation before upgrades. The local acceptance test injects a failure before commit and verifies that no partial schema survives, then checks repeat application and compatibility with `db:migrate`.
+
+Applying the schema does not configure a runtime database credential, change the execution backend, or migrate SQLite history. Keep `pixie_execution` private and outside PostgREST's exposed schemas. The worker still needs a separate server-only database connection and appropriate grants before selecting Postgres execution.
