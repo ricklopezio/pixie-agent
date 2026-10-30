@@ -87,3 +87,18 @@ The Studio inspector shows the account hold, prior review, and evidence referenc
 Existing SQLite key IDs, hashes, and roles survive the role migration unchanged. Take the normal database backup before upgrading. Local owner keys are persisted: removing the environment variable does not revoke a previously issued key. Owners can list and revoke local keys in Studio. Revocation is audited and denies subsequent authenticated requests; it does not cancel already running jobs or terminate browser sessions. Fine-grained account assignments remain release work.
 
 Operator sign-in opens a dedicated Operations workspace with runs and existing account login handoffs. Owners additionally see key creation and revocation controls. A local synthetic browser fixture verified both role views. The revocation API is covered by authorization, cross-tenant, repeat-request, audit-retention, and revoked-token denial tests. Browser verification of the final inline confirmation remains pending.
+
+## Repeatable upgrades and CI
+
+Use `npm run db:migrate` with a server-only `PIXIE_DATABASE_URL` for the deployment migration role. Stop gateway/worker processes and take a database backup before an upgrade. The command runs numbered migrations under a database advisory lock, records SHA-256 checksums, and commits each migration with its history entry. Re-running an unchanged checkout is a no-op. Modified, missing, or out-of-order applied migrations are rejected; add a new numbered migration instead of editing history. A failed migration rolls back its own DDL and history entry while earlier committed migrations remain applied.
+
+Existing development installations without a migration ledger reapply the current idempotent migrations once to establish that ledger. Verify the target and backup first. This is a forward migration path, not an automatic downgrade tool. Do not use worker/client credentials as the migration owner.
+
+The `postgres-execution` CI job starts a disposable Postgres 17 service, builds the repository, verifies concurrent migration locking/checksum drift/rollback, then exercises real-Postgres REST, MCP, Studio, leases, cancellation, and recovery permissions. It needs no provider or production secrets. The equivalent sequence passed locally against a newly created Postgres 17 container; GitHub Actions execution is pending push.
+
+```sh
+# Dedicated local acceptance database only (must be named pixie_test):
+export PIXIE_TEST_DATABASE_URL=postgresql://postgres:YOUR_LOCAL_TEST_PASSWORD@127.0.0.1:PORT/pixie_test
+node --test tests/postgres/migrations.test.mjs
+(cd apps/api && node --test --import tsx test/postgres-execution.test.ts)
+```

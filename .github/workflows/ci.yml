@@ -19,3 +19,35 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: npm run worker:sync
       - run: npm run worker:test
+
+  postgres-execution:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: pixie-ci-only
+          POSTGRES_DB: pixie_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pixie_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PIXIE_TEST_DATABASE_URL: postgresql://postgres:pixie-ci-only@127.0.0.1:5432/pixie_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Verify migrations, rollback, and checksum drift
+        run: node --test tests/postgres/migrations.test.mjs
+      - name: Verify durable execution, API contracts, and recovery permissions
+        working-directory: apps/api
+        run: node --test --import tsx test/postgres-execution.test.ts
