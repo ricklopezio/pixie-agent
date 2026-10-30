@@ -1,0 +1,74 @@
+import type { Pool } from 'pg';
+import type { AutomationDefinition, JsonValue } from '@gateway/definition';
+import type { EngineSelection } from './runs.js';
+import type { RunState } from './db.js';
+
+export interface ExecutionJob {
+  id: string;
+  tenant_id: string;
+  account_id: string;
+  state: RunState;
+  effect: 'read' | 'write';
+  definition: AutomationDefinition;
+  selection: EngineSelection;
+  input: Record<string, JsonValue>;
+  lease_token: string | null;
+  lease_until: Date | string | null;
+  result: Record<string, unknown> | null;
+  failure: Record<string, unknown> | null;
+}
+
+/** Private worker store; callers must first resolve identity and published contracts.
+ * This adapter does not expose SQL or provider credentials to agents.
+ */
+export class PostgresExecutionStore {
+  constructor(private readonly pool: Pool) {}
+
+  async submit(request: {
+    tenant_id: string; account_id: string; caller_id: string; automation_id: string;
+    revision: number; idempotency_key?: string; request_hash: string;
+    effect: 'read' | 'write'; input: Record<string, JsonValue>;
+    definition: AutomationDefinition; selection: EngineSelection;
+  }): Promise<{ job: ExecutionJob; reused: boolean }> {
+    const { rows } = await this.pool.query<{ job: ExecutionJob; reused: boolean }>(
+      'SELECT * FROM pixie_execution.submit($1::jsonb)', [JSON.stringify(request)]);
+    return rows[0]!;
+  }
+
+  async get(tenantId: string, jobId: string): Promise<ExecutionJob | undefined> {
+    const { rows } = await this.pool.query<ExecutionJob>(
+      'SELECT * FROM pixie_execution.jobs WHERE tenant_id=$1 AND id=$2', [tenantId, jobId]);
+    return rows[0];
+  }
+
+  async claim(workerId: string, leaseSeconds = 60): Promise<ExecutionJob | undefined> {
+    const { rows } = await this.pool.query<ExecutionJob>(
+      'SELECT * FROM pixie_execution.claim($1,$2)', [workerId, leaseSeconds]);
+    return rows[0];
+  }
+
+  async heartbeat(jobId: string, token: string, leaseSeconds = 60): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>(
+      'SELECT pixie_execution.heartbeat($1,$2,$3) AS ok', [jobId, token, leaseSeconds]);
+    return rows[0]!.ok;
+  }
+
+  async beginVerification(jobId: string, token: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>(
+      'SELECT pixie_execution.begin_verification($1,$2) AS ok', [jobId, token]);
+    return rows[0]!.ok;
+  }
+
+  async finish(jobId: string, token: string, state: Exclude<RunState, 'queued' | 'running' | 'verifying'>,
+    result: Record<string, unknown> | null = null, failure: Record<string, unknown> | null = null): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>(
+      'SELECT pixie_execution.finish($1,$2,$3,$4::jsonb,$5::jsonb) AS ok',
+      [jobId, token, state, result === null ? null : JSON.stringify(result), failure === null ? null : JSON.stringify(failure)]);
+    return rows[0]!.ok;
+  }
+
+  async recoverExpired(): Promise<number> {
+    const { rows } = await this.pool.query<{ count: number }>('SELECT pixie_execution.recover_expired() AS count');
+    return rows[0]!.count;
+  }
+}
