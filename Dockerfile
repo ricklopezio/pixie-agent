@@ -8,4 +8,4 @@ ARG VITE_SUPABASE_PUBLIC_KEY
 ARG VITE_PIXIE_API_URL
 RUN npm ci && npm run build && cd workers/jev && uv sync --frozen --no-dev
 ENV NODE_ENV=production GATEWAY_HOST=0.0.0.0 GATEWAY_DATA_DIR=/var/data/pixie GATEWAY_ALLOW_LOOPBACK=0
-CMD ["node", "apps/api/dist/main.js"]
+CMD ["node", "scripts/start-runtime.mjs"]

@@ -1,3 +1,4 @@
+import { postgresConfig } from './postgres-config.js';
 import { parseClientAccountScopes } from './supabase-auth.js';
 import { AccountSecrets } from "./account-secrets.js";
 import { createApiKey, hashToken } from "./auth.js";
@@ -94,7 +95,7 @@ const selectEngine: RunManagerOptions["selectEngine"] = (definition, input) =>
 if (env.PIXIE_EXECUTION_STORE && !["sqlite", "postgres"].includes(env.PIXIE_EXECUTION_STORE)) throw new Error("Unknown PIXIE_EXECUTION_STORE");
 const postgres = env.PIXIE_EXECUTION_STORE === "postgres";
 if (postgres && !env.PIXIE_DATABASE_URL) throw new Error("Postgres execution requires PIXIE_DATABASE_URL");
-const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10, connectionTimeoutMillis: 3000, query_timeout: 3000 }) : undefined;
+const executionPool = postgres ? new Pool(postgresConfig(env.PIXIE_DATABASE_URL!, env.PIXIE_DATABASE_CA_CERT)) : undefined;
 // Migrations are an explicit deployment step, never silently applied at startup.
 if (executionPool) await executionPool.query("SELECT 'pixie_execution.reconcile(text,uuid,text,text,text,text)'::regprocedure");
 const executionStore = executionPool ? new PostgresExecutionStore(executionPool) : undefined;
