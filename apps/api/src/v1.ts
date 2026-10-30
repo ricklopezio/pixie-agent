@@ -1,3 +1,4 @@
+import type { PostgresRuns } from "./postgres-runs.js";
 import { filterStoryResult } from "./story-filters.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { requireRole } from "./auth.js";
@@ -9,7 +10,7 @@ import {
   getContractRunStatus,
   getRunResult,
   getRunStatus,
-  getScopedRun,
+  scopedExecutionRun,
   listPublishedAutomations,
   published,
   revisions,
@@ -20,6 +21,7 @@ import { listRepositoryOperations } from "./contracts.js";
 
 export interface V1Context {
   runs: RunManager;
+  execution?: PostgresRuns;
   publicBaseUrl: string;
   studioBaseUrl?: string;
   sendEvidenceFile: (runId: string, name: string, reply: FastifyReply) => Promise<unknown>;
@@ -33,7 +35,7 @@ interface RunParams {
 /** Published endpoint set. Every route is scoped to the caller's tenant; unpublished automations do not exist here. */
 export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
   const db = ctx.runs.db;
-  const operations = { runs: ctx.runs, publicBaseUrl: ctx.publicBaseUrl, studioBaseUrl: ctx.studioBaseUrl ?? "http://127.0.0.1:5173" };
+  const operations = { runs: ctx.runs, execution: ctx.execution, publicBaseUrl: ctx.publicBaseUrl, studioBaseUrl: ctx.studioBaseUrl ?? "http://127.0.0.1:5173" };
 
   // OpenAPI is readable with any key of the tenant (client or developer).
   app.register(async (v1) => {
@@ -62,7 +64,7 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
     v1.addHook("preHandler", requireRole(db, "client"));
 
     const ownedRun = (params: RunParams, tenantId: string) => {
-      return getScopedRun(ctx.runs, tenantId, params.id, params.runId);
+      return scopedExecutionRun(operations, tenantId, params.id, params.runId);
     };
 
     v1.post<{ Params: { id: string }; Body: { revision?: unknown; accountId?: unknown; input?: unknown } }>("/v1/automations/:id/runs", async (req, reply) => {
@@ -78,38 +80,42 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
     });
 
     v1.get<{ Params: RunParams }>("/v1/automations/:id/runs/:runId", async (req, reply) => {
-      const result = getRunStatus(operations, req.principal, req.params.id, req.params.runId);
+      const result = await getRunStatus(operations, req.principal, req.params.id, req.params.runId);
       return reply.code(result.status).send(result.body);
     });
 
     v1.get<{ Params: RunParams; Querystring: Record<string, unknown> }>("/v1/automations/:id/runs/:runId/result", async (req, reply) => {
-      const raw = getRunResult(operations, req.principal, req.params.id, req.params.runId);
+      const raw = await getRunResult(operations, req.principal, req.params.id, req.params.runId);
       const result = raw.status === 200 ? filterStoryResult(raw.body, req.query) : raw;
       return reply.code(result.status).send(result.body);
     });
 
     v1.get<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/evidence", async (req, reply) => {
-      const run = ownedRun(req.params, req.principal.tenantId);
+      const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
+      if (ctx.execution) return reply.code(501).send({ error: "Postgres evidence export is not yet available" });
       return runEvidence(db, ctx.runs, run, `${ctx.publicBaseUrl}/v1/automations/${run.automation_id}/runs/${run.id}/evidence`);
     });
 
     v1.get<{ Params: RunParams & { name: string } }>("/v1/automations/:id/runs/:runId/evidence/:name", async (req, reply) => {
-      const run = ownedRun(req.params, req.principal.tenantId);
+      const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
+      if (ctx.execution) return reply.code(501).send({ error: "Postgres evidence files are not yet available" });
       return ctx.sendEvidenceFile(run.id, req.params.name, reply);
     });
 
     v1.post<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/resume", async (req, reply) => {
-      const run = ownedRun(req.params, req.principal.tenantId);
+      const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
+      if (ctx.execution) return reply.code(501).send({ error: "Postgres authentication recovery is not yet available" });
       const result = ctx.runs.resume(run.id, req.principal.tenantId);
       return reply.code(result.status).send(result.ok ? { ...result, run: runView(result.run!) } : { error: result.error });
     });
 
     v1.post<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/cancel", async (req, reply) => {
-      const run = ownedRun(req.params, req.principal.tenantId);
+      const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
+      if (ctx.execution) return reply.code(501).send({ error: "Postgres cancellation is not yet available" });
       const result = ctx.runs.cancel(run.id);
       return reply.code(result.ok ? 202 : 409).send({ ...result, run: runView(ctx.runs.get(run.id)!) });
     });
@@ -131,11 +137,11 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
       }
     );
     v1.get<{ Params: { repo: string; method: string; runId: string } }>("/v1/repositories/:repo/operations/:method/runs/:runId", async (req, reply) => {
-      const result = getContractRunStatus(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
+      const result = await getContractRunStatus(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
       return reply.code(result.status).send(result.body);
     });
     v1.get<{ Params: { repo: string; method: string; runId: string }; Querystring: Record<string, unknown> }>("/v1/repositories/:repo/operations/:method/runs/:runId/result", async (req, reply) => {
-      const raw = getContractRunResult(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
+      const raw = await getContractRunResult(operations, req.principal, req.params.repo, req.params.method, req.params.runId);
       const result = raw.status === 200 ? filterStoryResult(raw.body, req.query) : raw;
       return reply.code(result.status).send(result.body);
     });

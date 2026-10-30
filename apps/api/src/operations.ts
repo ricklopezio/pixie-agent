@@ -1,3 +1,4 @@
+import type { PostgresRuns } from "./postgres-runs.js";
 import { inputJsonSchema, outputJsonSchema, type AutomationDefinition } from "@gateway/definition";
 import type { DatabaseSync } from "node:sqlite";
 import type { Principal } from "./auth.js";
@@ -8,6 +9,7 @@ import { listRepositoryOperations, operationBinding } from "./contracts.js";
 
 export interface OperationsContext {
   runs: RunManager;
+  execution?: PostgresRuns;
   publicBaseUrl: string;
   studioBaseUrl: string;
 }
@@ -94,7 +96,7 @@ export async function startRun(ctx: OperationsContext, principal: Principal, par
     ORDER BY (b.adapter_revision_id IS NULL), ar.revision DESC LIMIT 1`).get(row.id, revision.revision) as {
       id: string; operation_version_id: string; engine: string; source: string | null;
     } | undefined;
-  const created = await ctx.runs.create({
+  const created = await (ctx.execution ?? ctx.runs).create({
     tenantId: principal.tenantId,
     automationId: row.id,
     revision: revision.revision,
@@ -109,7 +111,7 @@ export async function startRun(ctx: OperationsContext, principal: Principal, par
     ...(adapter?.engine === "script" && adapter.source ? { adapterSource: adapter.source } : {})
   });
   if (!created.ok) return { status: created.status, body: { error: created.error, ...(created.details ? { details: created.details } : {}) } };
-  const run = ctx.runs.get(created.run.id)!;
+  const run = ctx.execution ? created.run : ctx.runs.get(created.run.id)!;
   const links = {
     self: `${ctx.publicBaseUrl}/v1/automations/${row.id}/runs/${run.id}`,
     result: `${ctx.publicBaseUrl}/v1/automations/${row.id}/runs/${run.id}/result`,
@@ -141,7 +143,7 @@ export async function startContractRun(
   if (!db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId)) {
     return { status: 404, body: { error: "account not found" } };
   }
-  const created = await ctx.runs.create({
+  const created = await (ctx.execution ?? ctx.runs).create({
     tenantId: principal.tenantId,
     automationId: binding.automation_id,
     revision: binding.automation_revision,
@@ -160,7 +162,7 @@ export async function startContractRun(
     const status = created.status === 400 ? 422 : created.status;
     return { status, body: { error: created.error, ...(created.details ? { details: created.details } : {}) } };
   }
-  const run = ctx.runs.get(created.run.id)!;
+  const run = ctx.execution ? created.run : ctx.runs.get(created.run.id)!;
   const base = `/v1/repositories/${encodeURIComponent(params.repository)}/operations/${encodeURIComponent(params.method)}/runs/${encodeURIComponent(run.id)}`;
   return {
     status: created.reused ? 200 : 202,
@@ -175,10 +177,12 @@ export async function startContractRun(
   };
 }
 
-export function getRun(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): OperationResponse {
-  const run = getScopedRun(ctx.runs, principal.tenantId, automationId, runId);
+export async function getRun(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
+  const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
   if (!run) return { status: 404, body: { error: "run not found" } };
-  const verification = ctx.runs.events(runId).find(({ event }) => event.type === "verification")?.event ?? null;
+  const verification = ctx.execution
+    ? (run.result ? { accepted: run.state === "completed", checks: JSON.parse(run.result).checks } : null)
+    : ctx.runs.events(runId).find(({ event }) => event.type === "verification")?.event ?? null;
   const body: Record<string, unknown> = { state: run.state, verification };
   if (run.state === "completed") {
     const result = runResult(run);
@@ -192,8 +196,8 @@ export function getRun(ctx: OperationsContext, principal: Principal, automationI
   return { status: isTerminal(run.state) ? 200 : 202, body };
 }
 
-export function getContractRun(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): OperationResponse {
-  const run = ctx.runs.get(runId);
+export async function getContractRun(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): Promise<OperationResponse> {
+  const run = ctx.execution ? await ctx.execution.get(runId, principal.tenantId) : ctx.runs.get(runId);
   if (!run || run.tenant_id !== principal.tenantId || run.kind !== "endpoint" || !run.operation_version_id) {
     return { status: 404, body: { error: "run not found" } };
   }
@@ -204,32 +208,37 @@ export function getContractRun(ctx: OperationsContext, principal: Principal, rep
   return getRun(ctx, principal, run.automation_id, runId);
 }
 
-export function getContractRunStatus(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): OperationResponse {
-  const scoped = getContractRun(ctx, principal, repository, method, runId);
+export async function getContractRunStatus(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): Promise<OperationResponse> {
+  const scoped = await getContractRun(ctx, principal, repository, method, runId);
   if (scoped.status === 404) return scoped;
-  const run = ctx.runs.get(runId);
+  const run = ctx.execution ? await ctx.execution.get(runId, principal.tenantId) : ctx.runs.get(runId);
   return run ? getRunStatus(ctx, principal, run.automation_id, runId) : { status: 404, body: { error: "run not found" } };
 }
 
-export function getContractRunResult(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): OperationResponse {
-  const status = getContractRun(ctx, principal, repository, method, runId);
+export async function getContractRunResult(ctx: OperationsContext, principal: Principal, repository: string, method: string, runId: string): Promise<OperationResponse> {
+  const status = await getContractRun(ctx, principal, repository, method, runId);
   if (status.status === 404) return status;
-  const run = ctx.runs.get(runId)!;
+  const run = (ctx.execution ? await ctx.execution.get(runId, principal.tenantId) : ctx.runs.get(runId))!;
   return getRunResult(ctx, principal, run.automation_id, runId);
 }
 
-export function getRunStatus(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): OperationResponse {
-  const run = getScopedRun(ctx.runs, principal.tenantId, automationId, runId);
+export async function getRunStatus(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
+  const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
   return run ? { status: 200, body: runView(run) } : { status: 404, body: { error: "run not found" } };
 }
 
-export function getRunResult(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): OperationResponse {
-  const run = getScopedRun(ctx.runs, principal.tenantId, automationId, runId);
+export async function getRunResult(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
+  const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
   if (!run) return { status: 404, body: { error: "run not found" } };
   if (!isTerminal(run.state)) return { status: 202, body: runView(run) };
   const result = runResult(run);
   if (!result) return { status: 409, body: { ...runView(run), error: `run ended in state '${run.state}' without an accepted result` } };
   return { status: 200, body: result as unknown as Record<string, unknown> };
+}
+
+export async function scopedExecutionRun(ctx: OperationsContext, tenantId: string, automationId: string, runId: string) {
+  const run = ctx.execution ? await ctx.execution.get(runId, tenantId) : ctx.runs.get(runId);
+  return run && run.tenant_id === tenantId && run.automation_id === automationId && run.kind === "endpoint" ? run : undefined;
 }
 
 export function getScopedRun(runs: RunManager, tenantId: string, automationId: string, runId: string) {

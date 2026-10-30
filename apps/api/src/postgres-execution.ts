@@ -47,6 +47,7 @@ export class PostgresExecutionStore {
   }
 
   async get(tenantId: string, jobId: string): Promise<ExecutionJob | undefined> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) return undefined;
     const { rows } = await this.pool.query<ExecutionJob>(
       'SELECT * FROM pixie_execution.jobs WHERE tenant_id=$1 AND id=$2', [tenantId, jobId]);
     return rows[0];

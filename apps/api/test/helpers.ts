@@ -112,7 +112,7 @@ export class FakeRunner implements WorkerRunner {
   }
 }
 
-export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { fireworksApiKey?: string; fireworksEndpoint?: string } = {}) {
+export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { fireworksApiKey?: string; fireworksEndpoint?: string; endpointExecution?: import('../src/postgres-runs.js').PostgresRuns } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gateway-api-test-"));
   const db = openDatabase(":memory:");
   bootstrap(db, TOKENS, PORTAL);

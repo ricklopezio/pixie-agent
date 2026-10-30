@@ -1,3 +1,4 @@
+import type { PostgresRuns } from "./postgres-runs.js";
 import { registerSupabaseAuth, type SupabaseAuthOptions } from "./supabase-auth.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
@@ -13,6 +14,7 @@ import { reconcilePublicationActivations } from "./publication.js";
 
 export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   db: DatabaseSync;
+  endpointExecution?: PostgresRuns;
   browserProviders?: Partial<Record<"local" | "browserbase", BrowserProvider>>;
   browserbaseProvider?: BrowserbaseProvider;
   cdpUrl: (tenantId: string) => Promise<string>;
@@ -72,11 +74,12 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   });
   registerV1Routes(app, {
     runs,
+    execution: options.endpointExecution,
     publicBaseUrl: options.publicBaseUrl,
     studioBaseUrl: options.studioBaseUrl,
     sendEvidenceFile: studio.sendEvidenceFile
   });
-  registerMcpRoute(app, { runs, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
+  registerMcpRoute(app, { runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
   return {
     app,
     runs,

@@ -6,8 +6,10 @@ import { Pool } from 'pg';
 import { hackerNewsFrontPageDefinition, eligibilityOverviewDefinition } from '@gateway/definition';
 import { PostgresExecutionStore } from '../src/postgres-execution.js';
 import { PostgresWorker } from '../src/postgres-worker.js';
-import { FakeRunner } from './helpers.js';
+import { FakeRunner, testApp, publishEligibility, call, TOKENS } from './helpers.js';
 import { PostgresRuns } from '../src/postgres-runs.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 test('Postgres adapter: concurrent admission, tenant scope, claims and fenced completion', {
   skip: !process.env.PIXIE_TEST_DATABASE_URL
@@ -83,6 +85,46 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
     const conflict = await bridge.create({ ...params, input: { memberId: 'DEMO-1002' } });
     assert.equal(conflict.ok, false);
     if (!conflict.ok) assert.equal(conflict.status, 409);
+    await pool.query("INSERT INTO pixie_execution.accounts VALUES ('tenant_demo','acct_demo',false)");
+    const app = await testApp({}, { endpointExecution: bridge });
+    const client = new Client({ name: 'postgres-integration', version: '1' });
+    try {
+      const publication = await publishEligibility(app.app, app.runs);
+      const base = `/v1/automations/${publication.id}/runs`;
+      const started = await call(app.app, TOKENS.client, 'POST', base,
+        { revision: 1, accountId: 'acct_demo', input: { memberId: 'DEMO-1001' } });
+      assert.equal(started.status, 202);
+      const apiId = started.json.id!;
+      assert.equal(app.runs.get(apiId), undefined, 'published execution must not silently use SQLite');
+      assert.equal((await call(app.app, TOKENS.otherTenantClient, 'GET', `${base}/${apiId}`)).status, 404);
+      assert.equal((await call(app.app, TOKENS.client, 'GET', `${base}/invalid-id`)).status, 404);
+      assert.equal((await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/result`)).status, 202);
+      await worker.runOne();
+      const accepted = await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/result`);
+      assert.equal(accepted.status, 200);
+      assert.equal(accepted.json.accepted, true);
+      assert.equal((await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/evidence`)).status, 501);
+      const address = await app.app.listen({ host: '127.0.0.1', port: 0 });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${TOKENS.client}` } }
+      }));
+      const invoked = await client.callTool({ name: 'invoke', arguments: {
+        repository: publication.id, method: 'get', version: 1, accountId: 'acct_demo', input: { memberId: 'DEMO-1001' }
+      } });
+      const blocks = invoked.content as { type: string; text?: string }[];
+      const mcpId = JSON.parse(blocks.find(x => x.type === 'text')!.text!).runId;
+      assert.ok(mcpId);
+      await worker.runOne();
+      const fetched = await client.callTool({ name: 'get_run', arguments: { repository: publication.id, method: 'get', runId: mcpId } });
+      const response = JSON.parse((fetched.content as { text: string }[])[0]!.text);
+      assert.equal(response.state, 'completed');
+      assert.equal(response.result.accepted, true);
+    } finally {
+      await client.close(); await app.shutdown(); app.db.close();
+      await pool.query("DELETE FROM pixie_execution.events WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id='tenant_demo')");
+      await pool.query("DELETE FROM pixie_execution.jobs WHERE tenant_id='tenant_demo'");
+      await pool.query("DELETE FROM pixie_execution.accounts WHERE tenant_id='tenant_demo'");
+    }
     // Lose the lease while the worker is alive; no result may be published.
     const expired = await store.submit({ ...request, idempotency_key: 'lost-lease' });
     const slow = new FakeRunner({ delayMs: 700 });
