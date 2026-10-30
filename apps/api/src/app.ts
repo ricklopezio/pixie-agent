@@ -1,3 +1,4 @@
+import { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
 import { registerSupabaseAuth, type SupabaseAuthOptions } from "./supabase-auth.js";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -52,7 +53,9 @@ export function bootstrap(db: DatabaseSync, tokens: BootstrapTokens, portalOrigi
 export function buildApp(options: AppOptions): { app: FastifyInstance; runs: RunManager; shutdown: () => Promise<void> } {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 1_000_000 });
   if (options.supabaseAuth) registerSupabaseAuth(app, options.supabaseAuth);
+  const accountSecrets = options.accountSecrets ?? new AccountSecrets(options.db);
   const runs = new RunManager({
+    accountSecrets,
     db: options.db,
     runner: options.runner,
     evidenceRoot: options.evidenceRoot,
@@ -63,6 +66,7 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   reconcilePublicationActivations(options.db);
   app.get("/health", async () => ({ ok: true, time: now() }));
   const studio = registerStudioRoutes(app, {
+    accountSecrets,
     runs,
     execution: options.endpointExecution,
     cdpUrl: options.cdpUrl,

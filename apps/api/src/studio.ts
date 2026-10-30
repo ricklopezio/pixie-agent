@@ -1,3 +1,4 @@
+import type { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -57,6 +58,7 @@ import {
 } from "./publication.js";
 
 export interface StudioContext {
+  accountSecrets: AccountSecrets;
   runs: RunManager;
   execution?: PostgresRuns;
   cdpUrl: (tenantId: string) => Promise<string>;
@@ -171,9 +173,8 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
     studio.put<{ Params: { id: string }; Body: Record<string, string> }>("/studio/accounts/:id/secrets", async (req, reply) => {
       const account = db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(req.params.id, req.principal.tenantId);
       if (!account) return reply.code(404).send({ error: "account not found" });
-      for (const [ref, value] of Object.entries(req.body)) {
-        db.prepare(`INSERT OR REPLACE INTO account_secrets (account_id, ref, value) VALUES (?, ?, ?)`).run(req.params.id, ref, value);
-      }
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.entries(req.body).some(([ref,value]) => !ref.trim() || typeof value !== 'string')) return reply.code(400).send({ error: 'secret names and string values are required' });
+      ctx.accountSecrets.store(req.principal.tenantId,req.params.id,req.body);
       return { stored: Object.keys(req.body) };
     });
     studio.post<{ Body: { name: string; role?: "owner" | "operator" | "client" | "developer" } }>("/studio/api-keys", async (req, reply) => {

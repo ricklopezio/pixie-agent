@@ -1,3 +1,4 @@
+import { AccountSecrets } from "./account-secrets.js";
 import { createApiKey, hashToken } from "./auth.js";
 import { Pool } from "pg";
 import type { RunManagerOptions } from "./runs.js";
@@ -33,6 +34,7 @@ const studioBaseUrl = env.GATEWAY_STUDIO_URL ?? "http://127.0.0.1:5173";
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDatabase(resolve(dataDir, "gateway.sqlite"));
+const accountSecrets = new AccountSecrets(db, env.PIXIE_SECRET_ENCRYPTION_KEY || undefined, hosted);
 bootstrap(
   db,
   {
@@ -109,8 +111,7 @@ const postgresWorker = executionStore ? new PostgresWorker({
     const account = db.prepare("SELECT provider,environment FROM accounts WHERE id=? AND tenant_id=?")
       .get(job.account_id, job.tenant_id) as { provider: string; environment: string } | undefined;
     if (!account) throw new Error("account unavailable to worker");
-    const secrets = Object.fromEntries((db.prepare("SELECT ref,value FROM account_secrets WHERE account_id=?")
-      .all(job.account_id) as { ref: string; value: string }[]).map(item => [item.ref,item.value]));
+    const secrets = accountSecrets.load(job.tenant_id,job.account_id);
     if (account.provider === "browserbase") {
       const connection = db.prepare("SELECT id,context_id,state FROM connections WHERE account_id=? AND environment=?")
         .get(job.account_id,account.environment) as { id: string; context_id: string; state: string } | undefined;
@@ -126,6 +127,7 @@ const postgresWorker = executionStore ? new PostgresWorker({
   }
 }) : undefined;
 const { app, shutdown } = buildApp({
+  accountSecrets,
   db,
   endpointExecution,
   runner,

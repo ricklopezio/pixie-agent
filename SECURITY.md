@@ -9,3 +9,18 @@ The current SQLite runtime supports one gateway process per database. Do not run
 Do not put credentials, personal policy details, cookies or browser control URLs into an issue. For a suspected vulnerability, use GitHub private vulnerability reporting when enabled on the published repository. If unavailable, contact the maintainer privately before disclosure; do not post exploit details publicly. A verified reporting contact must be established before the first public runtime release.
 
 Only the latest development revision is maintained at this stage. No response-time or production-support guarantee is offered. Dependency and runtime security checks are release requirements, not claims of certification.
+
+## Stored account secrets
+
+Hosted startup requires `PIXIE_SECRET_ENCRYPTION_KEY` (32 random bytes encoded as 64 hex characters). Stored account secrets use AES-256-GCM with a fresh nonce and tenant/account/secret-name authenticated context. Both execution backends use the same decrypting store. Missing keys, tampering, and cross-account ciphertext copies fail closed. The encryption key belongs in the customer's server-side secret manager, separately from database backups. This protects the stored credential fields; it does not encrypt browser profiles, screenshots, extracted results, or the entire SQLite database.
+
+Local development without a key retains plaintext fixture compatibility and must not hold production credentials. Enabling encryption refuses legacy plaintext records until explicitly migrated. Stop all runtime processes, protect a database backup, build the API, then run:
+
+```sh
+# Set these privately in the shell or deployment secret manager, without logging values:
+# PIXIE_SQLITE_PATH: absolute path to the existing gateway.sqlite
+# PIXIE_SECRET_ENCRYPTION_KEY: the key used on subsequent runtime startup
+node scripts/encrypt-account-secrets.mjs --offline
+```
+
+The migration is transactional and verifies existing encrypted entries before committing. It then checkpoints/truncates SQLite WAL and vacuums the offline database. Old backups, filesystem snapshots, and storage-device remnants may still contain plaintext; manage those under the customer's retention policy. Retain the encryption key with protected recovery material: losing it loses access to stored credentials. Automated key rotation and external vault integration are not implemented yet. Do not deploy hosted updates until the encryption key and any required legacy migration are prepared.

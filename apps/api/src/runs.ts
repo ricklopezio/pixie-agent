@@ -1,3 +1,4 @@
+import { AccountSecrets } from "./account-secrets.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -21,6 +22,7 @@ export type EngineSelection = Pick<WorkerCommand, "engine" | "script" | "adapter
 
 export interface RunManagerOptions {
   db: DatabaseSync;
+  accountSecrets?: AccountSecrets;
   runner: WorkerRunner;
   evidenceRoot: string;
   /** Chooses the engine per run. Production uses live; offline tests use the scripted substitute and say so in metadata. */
@@ -293,9 +295,9 @@ export class RunManager {
     const run = this.get(runId);
     const definition = this.definitions.get(runId);
     if (!run || !definition || run.state !== "queued") return;
-    const secrets = Object.fromEntries(
-      (this.db.prepare(`SELECT ref, value FROM account_secrets WHERE account_id = ?`).all(run.account_id) as { ref: string; value: string }[]).map((r) => [r.ref, r.value])
-    );
+    let secrets: Record<string,string>;
+    try { secrets = (this.options.accountSecrets ?? new AccountSecrets(this.db)).load(run.tenant_id,run.account_id); }
+    catch { this.finish(runId, "failed", { reason: "account secrets unavailable; operator review required" }, null); return; }
     const input = JSON.parse(run.input) as Record<string, string | number | boolean>;
     const selection = this.requestedSelections.get(runId) ?? this.options.selectEngine(definition, input);
     const command: WorkerCommand = {

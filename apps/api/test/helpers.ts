@@ -1,3 +1,4 @@
+import { AccountSecrets } from "../src/account-secrets.js";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,12 +113,13 @@ export class FakeRunner implements WorkerRunner {
   }
 }
 
-export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { fireworksApiKey?: string; fireworksEndpoint?: string; endpointExecution?: import('../src/postgres-runs.js').PostgresRuns } = {}) {
+export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { secretEncryptionKey?: string; fireworksApiKey?: string; fireworksEndpoint?: string; endpointExecution?: import('../src/postgres-runs.js').PostgresRuns } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gateway-api-test-"));
   const db = openDatabase(":memory:");
   bootstrap(db, TOKENS, PORTAL);
   const runner = new FakeRunner(runnerOptions);
   const built = buildApp({
+    accountSecrets: new AccountSecrets(db,overrides.secretEncryptionKey),
     db,
     runner,
     evidenceRoot: join(dir, "evidence"),
