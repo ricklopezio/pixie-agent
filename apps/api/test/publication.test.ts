@@ -100,6 +100,28 @@ test("failed publication smoke leaves the previous active binding unchanged", as
     const bindingAfter = built.db.prepare(`SELECT adapter_revision_id FROM publication_bindings`).get() as { adapter_revision_id: string };
     assert.equal(bindingAfter.adapter_revision_id, bindingBefore.adapter_revision_id);
     assert.equal(failed.json.activationState, "failed");
+    const failedId = String(failed.json.activationId);
+    const denied = await call(built.app, TOKENS.client, "POST", `/studio/activations/${failedId}/retry`);
+    assert.equal(denied.status, 403);
+    runnerOptions.failOnRunNumber = undefined;
+    const retry = await call(built.app, TOKENS.developer, "POST", `/studio/activations/${failedId}/retry`);
+    assert.equal(retry.status, 202);
+    assert.notEqual(retry.json.activationId, failedId);
+    const duplicate = await call(built.app, TOKENS.developer, "POST", `/studio/activations/${failedId}/retry`);
+    assert.equal(duplicate.status, 409);
+    await built.runs.waitForTerminal(String(retry.json.smokeRunId));
+    await new Promise(resolve => setImmediate(resolve));
+    const retried = await call(built.app, TOKENS.developer, "GET", `/studio/activations/${retry.json.activationId}`);
+    assert.equal(retried.json.state, "active");
+    const old = await call(built.app, TOKENS.developer, "GET", `/studio/activations/${failedId}`);
+    assert.equal(old.json.state, "failed");
+    assert.equal(old.json.artifactHash, retried.json.artifactHash);
+    const events = built.runs.events(String(retry.json.smokeRunId));
+    assert.ok(events.some(item => (item.event as { type: string; retryOf?: string }).type === "publication_retry" && (item.event as { retryOf?: string }).retryOf === failedId));
+
+    const bindingRetried = built.db.prepare(`SELECT adapter_revision_id FROM publication_bindings`).get() as { adapter_revision_id: string };
+    assert.notEqual(bindingRetried.adapter_revision_id, bindingBefore.adapter_revision_id);
+
   } finally {
     await built.app.close();
   }

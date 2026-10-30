@@ -1,6 +1,6 @@
 import type { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { FastifyInstance } from "fastify";
@@ -717,6 +717,65 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
         WHERE pa.tenant_id = ? AND ar.automation_id = ?
         ORDER BY pa.created_at DESC`).all(req.principal.tenantId, row.id);
       return { activations, runtimeServiceId: process.env.PIXIE_RENDER_SERVICE_ID ?? null };
+    });
+    // Retry a failed read-only smoke against the exact immutable bundle. Preserve the failed attempt.
+    studio.post<{ Params: { id: string } }>("/studio/activations/:id/retry", async (req, reply) => {
+      const prior = db.prepare(`SELECT pa.*, artifact.content, ar.automation_id, ar.automation_revision
+        FROM publication_activations pa
+        JOIN publication_artifacts artifact ON artifact.hash = pa.artifact_hash AND artifact.tenant_id = pa.tenant_id
+        JOIN adapter_revisions ar ON ar.id = pa.adapter_revision_id
+        WHERE pa.id = ? AND pa.tenant_id = ?`).get(req.params.id, req.principal.tenantId) as {
+          state: string; content: string; artifact_hash: string; smoke_run_id: string | null;
+          repository_id: string; method: string; major: number; operation_version_id: string;
+          adapter_revision_id: string; previous_adapter_revision_id: string | null;
+          automation_id: string; automation_revision: number;
+        } | undefined;
+      if (!prior) return reply.code(404).send({ error: "not found" });
+      if (!["failed", "abandoned"].includes(prior.state)) return reply.code(409).send({ error: "only failed or abandoned activations can retry" });
+      if (createHash("sha256").update(prior.content).digest("hex") !== prior.artifact_hash) return reply.code(409).send({ error: "artifact integrity check failed" });
+      const bundle = JSON.parse(prior.content) as { definition: AutomationDefinition; adapterSource: string | null };
+      if (bundle.definition.effect !== "read") return reply.code(409).send({ error: "write smoke tests require reconciliation; automatic replay is refused" });
+      const original = prior.smoke_run_id ? ctx.runs.get(prior.smoke_run_id) : undefined;
+      if (!original || original.tenant_id !== req.principal.tenantId || !["failed", "needs_review", "cancelled", "awaiting_auth"].includes(original.state)) {
+        return reply.code(409).send({ error: "no terminal smoke run available for retry" });
+      }
+      const pending = db.prepare(`SELECT id FROM publication_activations WHERE repository_id = ? AND method = ? AND major = ? AND state IN ('staged','smoked')`)
+        .get(prior.repository_id, prior.method, prior.major);
+      const binding = db.prepare(`SELECT adapter_revision_id FROM publication_bindings WHERE repository_id = ? AND method = ? AND major = ?`)
+        .get(prior.repository_id, prior.method, prior.major) as { adapter_revision_id: string } | undefined;
+      if (pending || (binding?.adapter_revision_id ?? null) !== prior.previous_adapter_revision_id) return reply.code(409).send({ error: "publication changed or another activation is pending" });
+      const activationId = stagePublicationActivation(db, {
+        tenantId: req.principal.tenantId, repositoryId: prior.repository_id, method: prior.method, major: prior.major,
+        operationVersionId: prior.operation_version_id, adapterRevisionId: prior.adapter_revision_id,
+        artifactHash: prior.artifact_hash, artifactReused: true
+      });
+      try {
+        const metrics = original.metrics ? JSON.parse(original.metrics) as { engine?: string } : {};
+        const smoke = await ctx.runs.create({
+          tenantId: req.principal.tenantId, automationId: prior.automation_id, revision: prior.automation_revision,
+          definition: bundle.definition, accountId: original.account_id, callerId: req.principal.keyId,
+          kind: "test", input: JSON.parse(original.input), operationVersionId: prior.operation_version_id,
+          adapterRevisionId: prior.adapter_revision_id,
+          engine: bundle.adapterSource ? "script" : metrics.engine?.startsWith("scripted") ? "scripted" : "live",
+          ...(bundle.adapterSource ? { adapterSource: bundle.adapterSource } : {})
+        });
+        if (!smoke.ok) {
+          failPublicationActivation(db, activationId, "retry smoke could not start");
+          return reply.code(smoke.status).send({ error: smoke.error, activationId });
+        }
+        recordActivationSmoke(db, activationId, smoke.run.id);
+        const seq = (db.prepare(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM run_events WHERE run_id = ?`).get(smoke.run.id) as { n: number }).n;
+        db.prepare(`INSERT INTO run_events (run_id, seq, at, event) VALUES (?, ?, ?, ?)`)
+          .run(smoke.run.id, seq, now(), JSON.stringify({ type: "publication_retry", activationId, retryOf: req.params.id, actorId: req.principal.keyId, artifactHash: prior.artifact_hash }));
+        void ctx.runs.waitForTerminal(smoke.run.id).then(run => {
+          if (run.state === "completed") activatePublication(db, activationId);
+          else failPublicationActivation(db, activationId, "retry smoke test failed");
+        }).catch(() => failPublicationActivation(db, activationId, "retry smoke test failed"));
+        return reply.code(202).send({ activationId, retryOf: req.params.id, smokeRunId: smoke.run.id, artifactHash: prior.artifact_hash });
+      } catch {
+        failPublicationActivation(db, activationId, "retry smoke could not start");
+        return reply.code(500).send({ error: "retry smoke could not start", activationId });
+      }
     });
     studio.get<{ Params: { id: string } }>("/studio/activations/:id", async (req, reply) => {
       const activation = db.prepare(`SELECT pa.id, pa.state, pa.failure, pa.smoke_run_id AS smokeRunId,

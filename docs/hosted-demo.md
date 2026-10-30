@@ -33,3 +33,9 @@ This also requires the server-only `SUPABASE_SECRET_KEY`. Both tables enable row
 ## Scope of the current Lemonade demo
 
 The demonstrated workflow reads a known policy page using its saved authenticated session. It verifies and returns the rendered policy content. It does not change coverage or create insurance. The Rainey policy demonstrated is cancelled, so present its coverage as historical. General discovery, popup handling, automatic repair, and fully compiled deterministic execution are not proven by this specific run.
+
+## Recover a failed read-only publication smoke test
+
+After resolving an upstream outage or waiting out a rate limit, an owner or developer can call `POST /studio/activations/ACTIVATION_ID/retry` through the authenticated gateway. It returns HTTP 202 with a new `activationId` and `smokeRunId`; poll `GET /studio/activations/NEW_ACTIVATION_ID` for the outcome. This avoids holding the Edge Function request open during browser execution.
+
+The retry uses the original account, input, engine selection, and immutable artifact. The failed activation remains in history, and the new run records a `publication_retry` event with its actor and original activation. The previous binding stays active until verification passes. Concurrent retries, changed bindings, invalid artifacts, and write workflows are rejected. This endpoint is an explicit read-only recovery action, not automatic retry of external mutations. Studio does not yet expose a retry button.
