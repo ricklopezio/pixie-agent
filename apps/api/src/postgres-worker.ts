@@ -4,10 +4,15 @@ import type { ExecutionJob, PostgresExecutionStore } from './postgres-execution.
 import type { WorkerCommand, WorkerEvent, WorkerHandle, WorkerRunner } from './worker.js';
 
 export interface ExecutionSession {
+  connectionId?: string;
   cdpUrl?: string;
   secrets: Record<string, string>;
   /** Must fence/release the browser controller before another job can run. */
   release(): Promise<void>;
+}
+
+export class ExecutionAuthenticationRequired extends Error {
+  constructor(readonly connectionId?: string) { super('account authentication required'); }
 }
 
 export interface PostgresWorkerOptions {
@@ -93,14 +98,18 @@ export class PostgresWorker {
           failure = { reason: 'independent verification rejected result', checks: verification.checks };
         }
       } else if (finished.outcome === 'auth_required' && job.effect === 'read') {
-        state = 'awaiting_auth'; failure = { reason: 'account authentication required' };
+        state = 'awaiting_auth'; failure = { reason: 'account authentication required', connectionId: session.connectionId };
       } else {
         state = job.effect === 'write' || finished.outcome === 'blocked' ? 'needs_review' : 'failed';
         failure = { reason: 'worker did not return a verified extraction', outcome: job.effect === 'write' ? 'unknown' : finished.outcome };
       }
-    } catch {
-      state = job.effect === 'write' ? 'needs_review' : 'failed';
-      failure = { reason: 'execution interrupted', outcome: job.effect === 'write' ? 'unknown' : 'failed' };
+    } catch (error) {
+      if (error instanceof ExecutionAuthenticationRequired && !handle) {
+        state = 'awaiting_auth'; failure = { reason: error.message, connectionId: error.connectionId };
+      } else {
+        state = job.effect === 'write' ? 'needs_review' : 'failed';
+        failure = { reason: 'execution interrupted', outcome: job.effect === 'write' ? 'unknown' : 'failed' };
+      }
     } finally {
       // Keep renewing while cleanup fences the browser. On cleanup failure leave
       // the job leased; expiry recovery will hold the account for reconciliation.

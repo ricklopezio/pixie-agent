@@ -34,6 +34,10 @@ export interface ExecutionJob {
 export class PostgresExecutionStore {
   constructor(private readonly pool: Pool) {}
 
+  async ensureAccount(tenantId: string, accountId: string): Promise<void> {
+    await this.pool.query('INSERT INTO pixie_execution.accounts (tenant_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [tenantId, accountId]);
+  }
+
   async submit(request: {
     tenant_id: string; account_id: string; caller_id: string; automation_id: string;
     operation_version_id?: string | null; adapter_revision_id?: string | null;

@@ -1,3 +1,9 @@
+import { Pool } from "pg";
+import type { RunManagerOptions } from "./runs.js";
+import { PostgresExecutionStore } from "./postgres-execution.js";
+import { PostgresRuns } from "./postgres-runs.js";
+import { PostgresWorker, ExecutionAuthenticationRequired } from "./postgres-worker.js";
+import { startPostgresService } from "./postgres-service.js";
 import fastifyStatic from "@fastify/static";
 import "dotenv/config";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -62,8 +68,54 @@ if (engine === "live" && !env.TYPESAFE_API_KEY) {
 
 const runner = new SubprocessRunner({ workerDir: resolve(root, "workers/jev"), cdpUrl: (accountId) => browsers.cdpUrlFor(accountId) });
 const scriptRunner = new ScriptRunner((accountId) => browsers.cdpUrlFor(accountId));
+const selectEngine: RunManagerOptions["selectEngine"] = (definition, input) =>
+    engine === "live"
+      ? { engine: "live" }
+      : {
+          engine: "scripted",
+          script: definition.checkpoints[0]?.id === "front-page" ? [] : todoScript(definition, input) ?? [
+            { operation: "TYPE_TEXT", label: "Member ID" },
+            { operation: "CLICK", label: "Search" },
+            { operation: "CLICK", label: "View benefits overview" }
+          ]
+        };
+
+if (env.PIXIE_EXECUTION_STORE && !["sqlite", "postgres"].includes(env.PIXIE_EXECUTION_STORE)) throw new Error("Unknown PIXIE_EXECUTION_STORE");
+const postgres = env.PIXIE_EXECUTION_STORE === "postgres";
+if (postgres && !env.PIXIE_DATABASE_URL) throw new Error("Postgres execution requires PIXIE_DATABASE_URL");
+const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10 }) : undefined;
+// Migrations are an explicit deployment step, never silently applied at startup.
+if (executionPool) await executionPool.query("SELECT 'pixie_execution.append_event(uuid,uuid,jsonb)'::regprocedure");
+const executionStore = executionPool ? new PostgresExecutionStore(executionPool) : undefined;
+const endpointExecution = executionStore ? new PostgresRuns(executionStore, params =>
+  selectEngine(params.definition, params.input as Record<string, string | number | boolean>)) : undefined;
+const postgresWorker = executionStore ? new PostgresWorker({
+  store: executionStore, workerId: `gateway-${randomBytes(12).toString("hex")}`, runner, scriptRunner,
+  evidenceRoot: resolve(dataDir, "evidence"),
+  prepare: async (job, signal) => {
+    signal.throwIfAborted();
+    const account = db.prepare("SELECT provider,environment FROM accounts WHERE id=? AND tenant_id=?")
+      .get(job.account_id, job.tenant_id) as { provider: string; environment: string } | undefined;
+    if (!account) throw new Error("account unavailable to worker");
+    const secrets = Object.fromEntries((db.prepare("SELECT ref,value FROM account_secrets WHERE account_id=?")
+      .all(job.account_id) as { ref: string; value: string }[]).map(item => [item.ref,item.value]));
+    if (account.provider === "browserbase") {
+      const connection = db.prepare("SELECT id,context_id,state FROM connections WHERE account_id=? AND environment=?")
+        .get(job.account_id,account.environment) as { id: string; context_id: string; state: string } | undefined;
+      if (!connection?.context_id || connection.state !== "connected") throw new ExecutionAuthenticationRequired(connection?.id);
+      const lease = await browserbaseProvider.acquireSession({ accountId: job.account_id, environment: account.environment,
+        contextId: connection.context_id, runId: job.id, queueTimeoutMs: job.definition.limits.deadlineMs });
+      return { cdpUrl: lease.cdpUrl, connectionId: connection.id, secrets, release: async () => { await lease.release(); } };
+    }
+    // Separate from local authoring runs; persistent profile still belongs to this account.
+    const profile = `pg_${createHash("sha256").update(`${job.tenant_id}:${job.account_id}`).digest("hex").slice(0,40)}`;
+    const cdpUrl = await browsers.cdpUrlFor(profile);
+    return { cdpUrl, secrets, release: async () => { await browsers.closeProfile(profile); } };
+  }
+}) : undefined;
 const { app, shutdown } = buildApp({
   db,
+  endpointExecution,
   runner,
   evidenceRoot: resolve(dataDir, "evidence"),
   cdpUrl: (tenantId) => browsers.cdpUrlFor(recorderProfile(tenantId)),
@@ -78,17 +130,7 @@ const { app, shutdown } = buildApp({
   fireworksEndpoint: env.PIXIE_FIREWORKS_ENDPOINT,
   logger: env.GATEWAY_LOG !== "0",
   ...(env.SUPABASE_URL && env.SUPABASE_PUBLIC_KEY ? { supabaseAuth: { url: env.SUPABASE_URL, publicKey: env.SUPABASE_PUBLIC_KEY, ownerId: env.SUPABASE_OWNER_ID, clientIds: (env.SUPABASE_CLIENT_IDS ?? "").split(",").filter(Boolean) } } : {}),
-  selectEngine: (definition, input) =>
-    engine === "live"
-      ? { engine: "live" }
-      : {
-          engine: "scripted",
-          script: definition.checkpoints[0]?.id === "front-page" ? [] : todoScript(definition, input) ?? [
-            { operation: "TYPE_TEXT", label: "Member ID" },
-            { operation: "CLICK", label: "Search" },
-            { operation: "CLICK", label: "View benefits overview" }
-          ]
-        }
+  selectEngine
 });
 
 if (hosted) {
@@ -108,9 +150,16 @@ if (existsSync(studioDist)) {
 await app.listen({ port, host: env.GATEWAY_HOST ?? "127.0.0.1" });
 console.log(`gateway api listening on http://127.0.0.1:${port} (engine=${engine}, data=${dataDir})`);
 
+const executionService = executionStore && postgresWorker
+  ? startPostgresService(executionStore, postgresWorker, () => console.error("Postgres execution cycle failed; retrying after idle interval")) : undefined;
+let stopping = false;
 const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  await executionService?.stop();
   await shutdown();
   await browsers.closeAll();
+  await executionPool?.end();
   process.exit(0);
 };
 process.on("SIGINT", stop);

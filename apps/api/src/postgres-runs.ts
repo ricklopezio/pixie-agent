@@ -22,6 +22,7 @@ export class PostgresRuns {
       engine: params.engine ?? 'script', ...(params.adapterSource ? { adapterSource: params.adapterSource } : {})
     } satisfies EngineSelection : this.selectEngine(params);
     try {
+      await this.store.ensureAccount(params.tenantId, params.accountId);
       const admitted = await this.store.submit({ tenant_id: params.tenantId, account_id: params.accountId,
         caller_id: params.callerId, automation_id: params.automationId, revision: params.revision,
         ...(params.idempotencyKey ? { idempotency_key: params.idempotencyKey } : {}), request_hash: requestHash,
@@ -66,7 +67,7 @@ const iso = (value: Date | string | null) => value instanceof Date ? value.toISO
 export function postgresRunRow(job: ExecutionJob): RunRow {
   return { id: job.id, tenant_id: job.tenant_id, automation_id: job.automation_id, revision: job.revision,
     account_id: job.account_id, caller_id: job.caller_id, kind: 'endpoint', state: job.state,
-    operation_version_id: job.operation_version_id, adapter_revision_id: job.adapter_revision_id, connection_id: null,
+    operation_version_id: job.operation_version_id, adapter_revision_id: job.adapter_revision_id, connection_id: typeof job.failure?.connectionId === 'string' ? job.failure.connectionId : null,
     input: JSON.stringify(job.input), idempotency_key: job.idempotency_key,
     request_hash: job.request_hash, result: job.result === null ? null : JSON.stringify(job.result),
     failure: job.failure === null ? null : JSON.stringify(job.failure), metrics: null,

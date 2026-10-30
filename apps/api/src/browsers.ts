@@ -138,4 +138,13 @@ export class BrowserPool {
     this.chromes.clear();
     this.reserved.clear();
   }
+
+  async closeProfile(name: string) {
+    await this.pending.get(name);
+    const chrome = this.chromes.get(name);
+    if (!chrome) return;
+    await chrome.close();
+    this.chromes.delete(name);
+    this.reserved.delete(Number(new URL(chrome.cdpUrl).port));
+  }
 }
