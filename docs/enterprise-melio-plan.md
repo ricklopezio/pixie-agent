@@ -6,7 +6,7 @@ Status: implementation assessment, October 29, 2026. This is the acceptance plan
 
 Pixie makes a company's processes callable by agents, one verified workflow at a time. Preserve customer-owned deployments and the CLI-first authoring experience: define, test, publish, invoke, inspect. Studio provides the same operation catalog, evidence, human handoffs, and recovery controls.
 
-Target: Supabase Auth and Edge API front door, Render runtime and Studio, Browserbase sessions with local Chrome support, and interchangeable decision engines starting with TypeSafe/Jev. Move durable execution state to Supabase Postgres before claiming distributed execution; the current implementation uses single-process SQLite. Keep provider credentials server-side and exclude session material from exported workflows.
+Target: Supabase Auth and Edge API front door, Render runtime and Studio, Browserbase sessions with local Chrome support, and interchangeable decision engines starting with TypeSafe/Jev. Move durable execution state to Supabase Postgres before claiming distributed execution; published endpoint execution now has an opt-in Postgres store with leases and account holds; identity, authoring, and the catalog still use single-process SQLite. Keep provider credentials server-side and exclude session material from exported workflows.
 
 ## Evidence from this checkout
 

@@ -110,6 +110,21 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
     assert.equal((await bridge.resume(write.job.id, tenant)).status, 409, 'write cannot be replayed after login');
     await pool.query("UPDATE pixie_execution.jobs SET state='needs_review',failure='{\"outcome\":\"unknown\"}' WHERE id=$1", [write.job.id]);
     assert.equal((await pool.query('SELECT recovery_required FROM pixie_execution.accounts WHERE tenant_id=$1 AND account_id=$2', [tenant, 'write-account'])).rows[0].recovery_required, true);
+    // A mutation may already have happened even when its extracted result fails
+    // verification. Keep subsequent account work fenced until reconciliation.
+    await store.ensureAccount(tenant, 'rejected-write-account');
+    const rejectedWrite = await store.submit({ ...request, account_id: 'rejected-write-account',
+      idempotency_key: 'rejected-write', effect: 'write', input: { memberId: 'DEMO-2001' },
+      definition: { ...eligibilityOverviewDefinition(), effect: 'write' } });
+    const afterRejectedWrite = await store.submit({ ...request, account_id: 'rejected-write-account',
+      idempotency_key: 'after-rejected-write' });
+    assert.deepEqual(await worker.runOne(), { jobId: rejectedWrite.job.id, persisted: true });
+    const rejectedMutation = await store.get(tenant, rejectedWrite.job.id);
+    assert.equal(rejectedMutation?.state, 'needs_review');
+    assert.equal(rejectedMutation?.failure?.outcome, 'unknown');
+    assert.equal(rejectedMutation?.result, null);
+    assert.equal(await worker.runOne(), undefined, 'unreconciled write must block the next account job');
+    assert.equal((await store.get(tenant, afterRejectedWrite.job.id))?.state, 'queued');
     await pool.query("INSERT INTO pixie_execution.accounts VALUES ('tenant_demo','acct_demo',false)");
     const app = await testApp({}, { endpointExecution: bridge });
     const client = new Client({ name: 'postgres-integration', version: '1' });

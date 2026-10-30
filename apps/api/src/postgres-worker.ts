@@ -100,7 +100,8 @@ export class PostgresWorker {
           result = { data: verification.data, checks: verification.checks, observedAt: observed.observedAt, finalUrl: observed.finalUrl };
         } else {
           state = 'needs_review';
-          failure = { reason: 'independent verification rejected result', checks: verification.checks };
+          failure = { reason: 'independent verification rejected result', checks: verification.checks,
+            ...(job.effect === 'write' ? { outcome: 'unknown' } : {}) };
         }
       } else if (finished.outcome === 'auth_required' && job.effect === 'read') {
         state = 'awaiting_auth'; failure = { reason: 'account authentication required', connectionId: session.connectionId };
