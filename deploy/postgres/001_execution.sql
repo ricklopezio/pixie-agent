@@ -49,7 +49,11 @@ BEGIN
   END IF;
   -- Lock the account, not just a queued row: separate workers cannot claim two
   -- operations controlling the same authenticated browser.
-  FOR a IN SELECT * FROM pixie_execution.accounts WHERE NOT recovery_required ORDER BY tenant_id, account_id FOR UPDATE SKIP LOCKED LOOP
+  FOR a IN SELECT * FROM pixie_execution.accounts WHERE NOT recovery_required ORDER BY tenant_id, account_id LOOP
+    PERFORM 1 FROM pixie_execution.accounts locked
+      WHERE locked.tenant_id=a.tenant_id AND locked.account_id=a.account_id AND NOT locked.recovery_required
+      FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN CONTINUE; END IF;
     IF EXISTS (SELECT 1 FROM pixie_execution.jobs j WHERE j.tenant_id=a.tenant_id AND j.account_id=a.account_id AND j.state IN ('running','verifying')) THEN CONTINUE; END IF;
     UPDATE pixie_execution.jobs SET state='running', worker_id=p_worker,
       lease_token=gen_random_uuid(), lease_until=clock_timestamp()+make_interval(secs=>p_seconds)
