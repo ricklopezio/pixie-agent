@@ -64,6 +64,7 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   app.get("/health", async () => ({ ok: true, time: now() }));
   const studio = registerStudioRoutes(app, {
     runs,
+    execution: options.endpointExecution,
     cdpUrl: options.cdpUrl,
     browserProfiles: options.browserProfiles ?? (() => []),
     allowLoopback: options.allowLoopback,

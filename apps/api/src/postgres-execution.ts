@@ -83,4 +83,24 @@ export class PostgresExecutionStore {
     const { rows } = await this.pool.query<{ count: number }>('SELECT pixie_execution.recover_expired() AS count');
     return rows[0]!.count;
   }
+
+  async appendEvent(jobId: string, token: string, event: Record<string, unknown>): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>(
+      'SELECT pixie_execution.append_event($1,$2,$3::jsonb) AS ok', [jobId, token, JSON.stringify(event)]);
+    return rows[0]!.ok;
+  }
+
+  async events(tenantId: string, jobId: string) {
+    const { rows } = await this.pool.query<{ seq: string; at: Date; event: Record<string, unknown> }>(
+      `SELECT e.id AS seq,e.at,e.event FROM pixie_execution.events e JOIN pixie_execution.jobs j ON j.id=e.job_id
+       WHERE j.tenant_id=$1 AND j.id=$2 ORDER BY e.id`, [tenantId, jobId]);
+    return rows.map(row => ({ ...row, seq: Number(row.seq), at: row.at.toISOString() }));
+  }
+
+  async list(tenantId: string, automationId?: string): Promise<ExecutionJob[]> {
+    const { rows } = await this.pool.query<ExecutionJob>(
+      `SELECT * FROM pixie_execution.jobs WHERE tenant_id=$1 AND ($2::text IS NULL OR automation_id=$2)
+       ORDER BY created_at DESC,id DESC LIMIT 100`, [tenantId, automationId ?? null]);
+    return rows;
+  }
 }

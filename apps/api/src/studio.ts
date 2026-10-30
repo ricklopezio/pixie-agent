@@ -1,3 +1,4 @@
+import type { PostgresRuns } from "./postgres-runs.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -57,6 +58,7 @@ import {
 
 export interface StudioContext {
   runs: RunManager;
+  execution?: PostgresRuns;
   cdpUrl: (tenantId: string) => Promise<string>;
   browserProfiles: () => { name: string; cdpUrl: string; userDataDir: string }[];
   allowLoopback: boolean;
@@ -844,7 +846,8 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       const rows = req.query.automationId
         ? (db.prepare(`SELECT * FROM runs WHERE tenant_id = ? AND automation_id = ? ORDER BY created_at DESC LIMIT 100`).all(req.principal.tenantId, req.query.automationId) as unknown as RunRow[])
         : (db.prepare(`SELECT * FROM runs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100`).all(req.principal.tenantId) as unknown as RunRow[]);
-      return rows.map(runView);
+      const hosted = await ctx.execution?.list(req.principal.tenantId, req.query.automationId) ?? [];
+      return [...rows, ...hosted].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0,100).map(runView);
     });
     studio.get("/studio/spend", async (req) => {
       const rows = db
@@ -872,6 +875,8 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       };
     });
     studio.get<{ Params: { runId: string } }>("/studio/runs/:runId", async (req, reply) => {
+      const hosted = await ctx.execution?.evidence(req.params.runId, req.principal.tenantId);
+      if (hosted) return hosted;
       const run = ctx.runs.get(req.params.runId);
       if (!run || run.tenant_id !== req.principal.tenantId) return reply.code(404).send({ error: "not found" });
       return runEvidence(db, ctx.runs, run, `/studio/runs/${run.id}/evidence`);

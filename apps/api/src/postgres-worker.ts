@@ -38,6 +38,7 @@ export class PostgresWorker {
     let session: ExecutionSession | undefined;
     let lost = false;
     let heartbeat: Promise<void> | undefined;
+    let eventWrites = Promise.resolve();
     const loseLease = () => { lost = true; abort.abort(); handle?.cancel(); };
     const pulse = setInterval(() => {
       if (heartbeat || lost) return;
@@ -66,14 +67,24 @@ export class PostgresWorker {
       if (!runner) throw new Error('requested runner unavailable');
       handle = runner.start(command, (event) => {
         if (event.type === 'extraction') extraction = event;
+        // Persist structured diagnostics, not arbitrary page text, credentials,
+        // CDP URLs, or unverified extraction payloads.
+        const summary = eventSummary(event);
+        if (summary) eventWrites = eventWrites.then(async () => {
+          if (!lost && !await store.appendEvent(job.id, token, summary)) loseLease();
+        }).catch(loseLease);
       }, session.cdpUrl);
       const finished = await handle.finished;
+      await eventWrites;
       if (lost) return { jobId: job.id, persisted: false };
       if (abort.signal.aborted) throw new Error('execution deadline exceeded');
       if (finished.outcome === 'extracted' && extraction) {
         if (!await store.beginVerification(job.id, token)) { loseLease(); return { jobId: job.id, persisted: false }; }
         const observed = extraction as Extract<WorkerEvent, { type: 'extraction' }>;
         const verification = verifyExtraction(job.definition, command.input, observed.outputs, observed.observedAt, observed.mutations ?? []);
+        if (!await store.appendEvent(job.id, token, { type: 'verification', accepted: verification.accepted, checks: verification.checks })) {
+          loseLease(); return { jobId: job.id, persisted: false };
+        }
         if (verification.accepted) {
           state = 'completed';
           result = { data: verification.data, checks: verification.checks, observedAt: observed.observedAt, finalUrl: observed.finalUrl };
@@ -97,8 +108,22 @@ export class PostgresWorker {
       clearInterval(pulse);
       clearTimeout(deadline);
       await heartbeat;
+      await eventWrites;
     }
     if (lost || !released) return { jobId: job.id, persisted: false };
     return { jobId: job.id, persisted: await store.finish(job.id, token, state, result, failure) };
+  }
+}
+
+function eventSummary(event: WorkerEvent): Record<string, unknown> | undefined {
+  switch (event.type) {
+    case 'checkpoint': return { type: event.type, id: event.id, status: event.status };
+    case 'action': return { type: event.type, checkpointId: event.checkpointId, step: event.step, kind: event.kind };
+    case 'model_call': return { type: event.type, checkpointId: event.checkpointId, latencyMs: event.latencyMs, usage: event.usage };
+    case 'provider_call': return { type: event.type, provider: event.provider };
+    case 'policy_rejected': return { type: event.type, checkpointId: event.checkpointId, code: event.code };
+    case 'mutation_check': return { type: event.type, checkpointId: event.checkpointId, kind: event.kind, ok: event.ok, before: event.before, after: event.after };
+    case 'finished': return { type: event.type, outcome: event.outcome, elapsedMs: event.elapsedMs, modelCalls: event.modelCalls, actions: event.actions };
+    default: return undefined;
   }
 }

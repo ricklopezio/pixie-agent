@@ -21,7 +21,7 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
   const tenant = `adapter-${randomUUID()}`;
   const store = new PostgresExecutionStore(pool);
   try {
-    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql']) {
+    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql']) {
       await pool.query(await readFile(new URL(`../../../deploy/postgres/${file}`, import.meta.url), 'utf8'));
     }
     await pool.query('INSERT INTO pixie_execution.accounts VALUES ($1,$2,false)', [tenant, 'account']);
@@ -103,7 +103,19 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       const accepted = await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/result`);
       assert.equal(accepted.status, 200);
       assert.equal(accepted.json.accepted, true);
-      assert.equal((await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/evidence`)).status, 501);
+      const evidence = await call(app.app, TOKENS.client, 'GET', `${base}/${apiId}/evidence`);
+      assert.equal(evidence.status, 200);
+      assert.equal(evidence.json.evidenceStorage, 'postgres-events');
+      const studioRun = await call(app.app, TOKENS.developer, 'GET', `/studio/runs/${apiId}`);
+      assert.equal(studioRun.status, 200);
+      assert.equal(studioRun.json.evidenceStorage, 'postgres-events');
+      const timeline = studioRun.json.timeline as { event: { type: string } }[];
+      assert.ok(timeline.some(x => x.event.type === 'verification'));
+      assert.ok(timeline.some(x => x.event.type === 'action'));
+      const list = await app.app.inject({ method: 'GET', url: '/studio/runs', headers: { authorization: `Bearer ${TOKENS.developer}` } });
+      assert.ok((list.json() as { id: string }[]).some(x => x.id === apiId));
+      assert.equal(await store.appendEvent(apiId, randomUUID(), { type: 'late' }), false);
+      assert.deepEqual(await store.events('other-tenant', apiId), []);
       const address = await app.app.listen({ host: '127.0.0.1', port: 0 });
       await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${TOKENS.client}` } }

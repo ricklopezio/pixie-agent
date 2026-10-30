@@ -2,6 +2,7 @@ import { canonicalJson, inputJsonSchema, sha256Hex, validateInput } from '@gatew
 import type { CreateRunParams, CreateRunResult, EngineSelection } from './runs.js';
 import type { RunRow } from './db.js';
 import { PostgresExecutionStore, type ExecutionJob } from './postgres-execution.js';
+import { runView } from './views.js';
 
 /** Published execution bridge. The gateway must validate tenant/account ownership
  * and resolve an immutable published definition before calling create().
@@ -36,6 +37,28 @@ export class PostgresRuns {
   async get(runId: string, tenantId: string): Promise<RunRow | undefined> {
     const job = await this.store.get(tenantId, runId);
     return job ? postgresRunRow(job) : undefined;
+  }
+
+  async list(tenantId: string, automationId?: string): Promise<RunRow[]> {
+    return (await this.store.list(tenantId, automationId)).map(postgresRunRow);
+  }
+
+  async evidence(runId: string, tenantId: string) {
+    const run = await this.get(runId, tenantId);
+    if (!run) return undefined;
+    const timeline = await this.store.events(tenantId, runId);
+    const result = run.result ? JSON.parse(run.result) as Record<string, unknown> : null;
+    return {
+      run: runView(run), timeline,
+      checkpoints: timeline.filter(x => x.event.type === 'checkpoint').map(x => x.event),
+      modelDecisions: timeline.filter(x => x.event.type === 'model_call').map(x => x.event),
+      actions: timeline.filter(x => x.event.type === 'action').map(x => x.event),
+      policyRejections: timeline.filter(x => x.event.type === 'policy_rejected').map(x => x.event),
+      verification: timeline.find(x => x.event.type === 'verification')?.event ?? null,
+      data: run.state === 'completed' ? result?.data ?? null : null,
+      rawExtraction: null, finalUrl: result?.finalUrl ?? null, screenshots: [],
+      evidenceStorage: 'postgres-events', screenshotsAvailable: false
+    };
   }
 }
 

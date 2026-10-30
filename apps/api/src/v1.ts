@@ -93,7 +93,7 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
     v1.get<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/evidence", async (req, reply) => {
       const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
-      if (ctx.execution) return reply.code(501).send({ error: "Postgres evidence export is not yet available" });
+      if (ctx.execution) return ctx.execution.evidence(run.id, req.principal.tenantId);
       return runEvidence(db, ctx.runs, run, `${ctx.publicBaseUrl}/v1/automations/${run.automation_id}/runs/${run.id}/evidence`);
     });
 
