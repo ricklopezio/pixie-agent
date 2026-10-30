@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Pool } from 'pg';
+import { hackerNewsFrontPageDefinition } from '@gateway/definition';
+import { PostgresExecutionStore } from '../src/postgres-execution.js';
+
+test('Postgres adapter: concurrent admission, tenant scope, claims and fenced completion', {
+  skip: !process.env.PIXIE_TEST_DATABASE_URL
+}, async () => {
+  const url = new URL(process.env.PIXIE_TEST_DATABASE_URL!);
+  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname), 'acceptance DB must be local');
+  assert.equal(url.pathname, '/pixie_test', 'use a dedicated disposable database');
+  const pool = new Pool({ connectionString: url.toString(), max: 12 });
+  const tenant = `adapter-${randomUUID()}`;
+  const store = new PostgresExecutionStore(pool);
+  try {
+    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql']) {
+      await pool.query(await readFile(new URL(`../../../deploy/postgres/${file}`, import.meta.url), 'utf8'));
+    }
+    await pool.query('INSERT INTO pixie_execution.accounts VALUES ($1,$2,false)', [tenant, 'account']);
+    const request = { tenant_id: tenant, account_id: 'account', caller_id: 'caller', automation_id: 'hn',
+      revision: 1, idempotency_key: 'concurrent', request_hash: 'test-hash', effect: 'read' as const,
+      input: {}, definition: hackerNewsFrontPageDefinition(), selection: { engine: 'scripted' as const } };
+    const admitted = await Promise.all(Array.from({ length: 12 }, () => store.submit(request)));
+    assert.equal(new Set(admitted.map(({ job }) => job.id)).size, 1);
+    assert.equal(admitted.filter(({ reused }) => !reused).length, 1);
+    const id = admitted[0]!.job.id;
+    assert.equal(await store.get('another-tenant', id), undefined);
+    assert.equal((await store.get(tenant, id))?.state, 'queued');
+    await assert.rejects(store.submit({ ...request, input: { changed: true } }), { code: '23505' });
+    const claims = await Promise.all(Array.from({ length: 8 }, (_, i) => store.claim(`worker-${i}`)));
+    assert.equal(claims.filter(Boolean).length, 1);
+    const job = claims.find(Boolean)!;
+    assert.equal(job.id, id);
+    assert.ok(job.lease_token);
+    assert.equal(await store.heartbeat(id, randomUUID()), false);
+    assert.equal(await store.heartbeat(id, job.lease_token!), true);
+    assert.equal(await store.finish(id, job.lease_token!, 'completed', { accepted: true }), false);
+    assert.equal(await store.beginVerification(id, job.lease_token!), true);
+    assert.equal(await store.finish(id, job.lease_token!, 'completed', { accepted: true }), true);
+    assert.equal(await store.finish(id, job.lease_token!, 'failed'), false);
+    assert.deepEqual((await store.get(tenant, id))?.result, { accepted: true });
+    assert.equal((await store.submit(request)).job.state, 'completed');
+    assert.equal(await store.recoverExpired(), 0);
+  } finally {
+    await pool.query('DELETE FROM pixie_execution.events WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id=$1)', [tenant]);
+    await pool.query('DELETE FROM pixie_execution.jobs WHERE tenant_id=$1', [tenant]);
+    await pool.query('DELETE FROM pixie_execution.accounts WHERE tenant_id=$1', [tenant]);
+    await pool.end();
+  }
+});
