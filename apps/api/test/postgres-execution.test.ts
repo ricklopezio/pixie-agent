@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { hackerNewsFrontPageDefinition } from '@gateway/definition';
+import { hackerNewsFrontPageDefinition, eligibilityOverviewDefinition } from '@gateway/definition';
 import { PostgresExecutionStore } from '../src/postgres-execution.js';
+import { PostgresWorker } from '../src/postgres-worker.js';
+import { FakeRunner } from './helpers.js';
 
 test('Postgres adapter: concurrent admission, tenant scope, claims and fenced completion', {
   skip: !process.env.PIXIE_TEST_DATABASE_URL
@@ -44,6 +46,39 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
     assert.deepEqual((await store.get(tenant, id))?.result, { accepted: true });
     assert.equal((await store.submit(request)).job.state, 'completed');
     assert.equal(await store.recoverExpired(), 0);
+    let releases = 0;
+    const runner = new FakeRunner();
+    const worker = new PostgresWorker({ store, workerId: 'integration-worker', runner,
+      evidenceRoot: '/tmp/pixie-pg-worker-test', prepare: async () => ({
+        secrets: {}, release: async () => { releases += 1; }
+      }) });
+    for (const [memberId, expected] of [['DEMO-1001', 'completed'], ['DEMO-2001', 'needs_review'], ['DEMO-LOGIN', 'awaiting_auth']]) {
+      const queued = await store.submit({ ...request, automation_id: 'eligibility', idempotency_key: memberId,
+        input: { memberId }, definition: eligibilityOverviewDefinition() });
+      assert.deepEqual(await worker.runOne(), { jobId: queued.job.id, persisted: true });
+      const executed = await store.get(tenant, queued.job.id);
+      assert.equal(executed?.state, expected);
+      assert.equal(executed?.result !== null, expected === 'completed');
+    }
+    assert.equal(releases, 3);
+    // Lose the lease while the worker is alive; no result may be published.
+    const expired = await store.submit({ ...request, idempotency_key: 'lost-lease' });
+    const slow = new FakeRunner({ delayMs: 700 });
+    let cancelled = false;
+    const originalStart = slow.start.bind(slow);
+    slow.start = (...args) => {
+      const active = originalStart(...args);
+      const invalidation = pool.query("UPDATE pixie_execution.jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", [expired.job.id]);
+      return { finished: Promise.all([active.finished, invalidation]).then(([finished]) => finished), cancel: () => { cancelled = true; active.cancel(); } };
+    };
+    const fenced = new PostgresWorker({ store, workerId: 'expired-worker', runner: slow, leaseSeconds: 1,
+      evidenceRoot: '/tmp/pixie-pg-worker-test', prepare: async () => {
+        return { secrets: {}, release: async () => { releases += 1; } };
+      } });
+    assert.deepEqual(await fenced.runOne(), { jobId: expired.job.id, persisted: false });
+    assert.equal(cancelled, true);
+    assert.equal((await store.get(tenant, expired.job.id))?.result, null);
+    assert.equal(await store.recoverExpired(), 1);
   } finally {
     await pool.query('DELETE FROM pixie_execution.events WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id=$1)', [tenant]);
     await pool.query('DELETE FROM pixie_execution.jobs WHERE tenant_id=$1', [tenant]);
