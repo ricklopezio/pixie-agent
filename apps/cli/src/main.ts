@@ -91,7 +91,7 @@ const HELP = `pixie — local developer CLI for the Pixie gateway (runs from thi
   pixie export <id> [-o file]     retrieve the review export
   pixie mcp config [--client-token-env NAME]
   pixie mcp call <tool> --args '<json>'
-  pixie keys create <name> --role client|developer
+  pixie keys create <name> --role client|developer [--account ACCOUNT_ID]
   pixie open [runId|automationId] print a Studio URL and open it when $BROWSER is set
 
 Use \`--json\` on API commands to emit the API response as JSON. Studio commands require a
@@ -1076,8 +1076,8 @@ async function documentRequest(
   return 0;
 }
 
-async function createKey(project: Project, out: Out, name: string, role: "client" | "developer", jsonMode: boolean): Promise<number> {
-  const response = await studioRequest(project, "POST", "/studio/api-keys", { name, role });
+async function createKey(project: Project, out: Out, name: string, role: "client" | "developer", jsonMode: boolean, accountId?: string): Promise<number> {
+  const response = await studioRequest(project, "POST", "/studio/api-keys", { name, role, ...(accountId ? { accountIds: [accountId] } : {}) });
   if (response.status !== 201) return reportApiError(out, "keys create", response, jsonMode);
   out.error("WARNING: this newly created API token is shown once. Copy it to a secure secret store; it cannot be retrieved later.");
   if (jsonMode) {
@@ -1425,12 +1425,12 @@ export async function main(argv: string[], out: Out = stdio): Promise<number> {
         if (!required(arg, `pixie ${command} <automationId> [-o file]`)) return 2;
         return documentRequest(project, out, command, arg, values.output, jsonMode);
       case "keys":
-        if (arg !== "create") return usage(out, "pixie keys create <name> --role client|developer");
-        if (positionals.length > 3) return usage(out, "pixie keys create <name> --role client|developer");
+        if (arg !== "create") return usage(out, "pixie keys create <name> --role client|developer [--account ACCOUNT_ID]");
+        if (positionals.length > 3) return usage(out, "pixie keys create <name> --role client|developer [--account ACCOUNT_ID]");
         if ((!subarg && !values.name) || (values.role !== "client" && values.role !== "developer")) {
-          return usage(out, "pixie keys create <name> --role client|developer");
+          return usage(out, "pixie keys create <name> --role client|developer [--account ACCOUNT_ID]");
         }
-        return createKey(project, out, subarg ?? values.name!, values.role, jsonMode);
+        return createKey(project, out, subarg ?? values.name!, values.role, jsonMode, values.account);
       case "open":
         if (subarg) return usage(out, "pixie open [runId|automationId]");
         return openStudio(project, out, arg, jsonMode);

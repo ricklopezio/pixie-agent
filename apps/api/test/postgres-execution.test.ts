@@ -136,6 +136,14 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
         { revision: 1, accountId: 'acct_demo', input: { memberId: 'DEMO-1001' } });
       assert.equal(started.status, 202);
       const apiId = started.json.id!;
+      const deniedKey = createApiKey(app.db, 'tenant_demo', 'no PG accounts', 'client', undefined, []).token;
+      for (const suffix of ['', '/result', '/evidence', '/evidence/private.png']) {
+        assert.equal((await call(app.app, deniedKey, 'GET', `${base}/${apiId}${suffix}`)).status, 404);
+      }
+      for (const action of ['resume', 'cancel']) {
+        assert.equal((await call(app.app, deniedKey, 'POST', `${base}/${apiId}/${action}`)).status, 404);
+      }
+
       assert.equal(app.runs.get(apiId), undefined, 'published execution must not silently use SQLite');
       assert.equal((await call(app.app, TOKENS.otherTenantClient, 'GET', `${base}/${apiId}`)).status, 404);
       assert.equal((await call(app.app, TOKENS.client, 'GET', `${base}/invalid-id`)).status, 404);

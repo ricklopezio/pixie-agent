@@ -177,18 +177,24 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       ctx.accountSecrets.store(req.principal.tenantId,req.params.id,req.body);
       return { stored: Object.keys(req.body) };
     });
-    studio.post<{ Body: { name: string; role?: "owner" | "operator" | "client" | "developer" } }>("/studio/api-keys", async (req, reply) => {
+    studio.post<{ Body: { name: string; role?: "owner" | "operator" | "client" | "developer"; accountIds?: string[] } }>("/studio/api-keys", async (req, reply) => {
       const role = req.body.role ?? 'client';
       if (!['owner','operator','developer','client'].includes(role)) return reply.code(400).send({ error: 'invalid role' });
       if (['owner','operator'].includes(role) && req.principal.role !== 'owner') return reply.code(403).send({ error: 'only an owner can issue elevated keys' });
-      const created = createApiKey(db, req.principal.tenantId, req.body.name, role);
-      return reply.code(201).send(created);
+      try {
+        const created = createApiKey(db, req.principal.tenantId, req.body.name, role, undefined, req.body.accountIds);
+        return reply.code(201).send(created);
+      } catch {
+        return reply.code(400).send({ error: 'accountIds must list accounts in this tenant and is supported only for client keys' });
+      }
     });
 
     studio.get('/studio/api-keys', async (req, reply) => {
       if (req.principal.role !== 'owner') return reply.code(403).send({ error: 'key administration requires an owner' });
-      return db.prepare(`SELECT id,name,role,created_at AS createdAt,revoked_at AS revokedAt
-        FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC`).all(req.principal.tenantId);
+      return db.prepare(`SELECT id,name,role,created_at AS createdAt,revoked_at AS revokedAt,account_ids AS accountIds
+        FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC`).all(req.principal.tenantId).map(row => ({
+          ...row, accountIds: typeof row.accountIds === 'string' ? JSON.parse(row.accountIds) : null
+        }));
     });
     studio.post<{ Params: { id: string } }>('/studio/api-keys/:id/revoke', async (req, reply) => {
       if (req.principal.role !== 'owner') return reply.code(403).send({ error: 'key administration requires an owner' });

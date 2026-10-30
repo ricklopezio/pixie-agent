@@ -24,3 +24,15 @@ node scripts/encrypt-account-secrets.mjs --offline
 ```
 
 The migration is transactional and verifies existing encrypted entries before committing. It then checkpoints/truncates SQLite WAL and vacuums the offline database. Old backups, filesystem snapshots, and storage-device remnants may still contain plaintext; manage those under the customer's retention policy. Retain the encryption key with protected recovery material: losing it loses access to stored credentials. Automated key rotation and external vault integration are not implemented yet. Do not deploy hosted updates until the encryption key and any required legacy migration are prepared.
+
+### Account-scoped client keys
+
+For a machine client that should operate only one account, issue a restricted key:
+
+```sh
+npm run pixie -- keys create melio-agent --role client --account ACCOUNT_ID
+```
+
+Owners can also select an account when creating a client key in Studio. The key-creation API accepts `accountIds` (an array of account IDs owned by the same tenant). An empty array denies all account execution; omitting the field retains access to all accounts in that tenant for compatibility. Existing keys retain their original access. Scope is immutable: revoke and reissue a key to change it.
+
+The restriction covers invocation, run status/results, evidence, authentication resumption, and cancellation across REST and MCP, for SQLite and Postgres endpoint execution. Published operation schemas remain visible within the tenant. Client keys cannot operate Studio's human-login controls. Account restrictions currently apply only to local client API keys; owner, developer, operator, and allowlisted Supabase identities retain their tenant-wide role permissions. This is not per-operation or per-record authorization.

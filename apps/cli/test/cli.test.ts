@@ -435,6 +435,9 @@ test("Studio commands use the developer token, JSON output is API JSON, and unsa
     assert.ok(requests.every((request) => !request.url.startsWith("/studio/") || request.auth === "Bearer dev-test-token"));
     const { lines: keyLines, out: keyOut } = capture();
     assert.equal(await main(["keys", "create", "one-time", "--role", "client"], keyOut), 0);
+    assert.equal(await main(["keys", "create", "scoped", "--role", "client", "--account", "acct_melio"], capture().out), 0);
+    assert.deepEqual(requests.at(-1)?.body, {name:'scoped', role:'client', accountIds:['acct_melio']});
+
     assert.equal(keyLines.join("\n").split("newly-created-token").length - 1, 1);
     assert.doesNotMatch(keyLines.join("\n"), /dev-test-token|client-test-token/);
     const jsonKey = capture();

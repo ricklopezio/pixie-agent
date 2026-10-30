@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { authenticate, type Principal } from "./auth.js";
+import { authenticate, canAccessAccount, type Principal } from "./auth.js";
 import type { OperationsContext } from "./operations.js";
 import { getContractRun, getRun, listOperations, startContractRun, startRun } from "./operations.js";
 
@@ -70,7 +70,7 @@ function createServer(ctx: OperationsContext, principal: Principal) {
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
     const run = ctx.execution ? await ctx.execution.get(runId, principal.tenantId) : ctx.runs.get(runId);
-    if (!run || run.kind !== "endpoint" || run.tenant_id !== principal.tenantId) return toolError("run not found");
+    if (!run || !canAccessAccount(principal, run.account_id) || run.kind !== "endpoint" || run.tenant_id !== principal.tenantId) return toolError("run not found");
     const result = ctx.execution ? await ctx.execution.resume(runId, principal.tenantId) : ctx.runs.resume(runId, principal.tenantId);
     return result.ok ? toolResult({runId, state: result.run!.state}) : toolError(result.error!);
   });

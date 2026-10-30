@@ -1,7 +1,7 @@
 import type { PostgresRuns } from "./postgres-runs.js";
 import { inputJsonSchema, outputJsonSchema, type AutomationDefinition } from "@gateway/definition";
 import type { DatabaseSync } from "node:sqlite";
-import type { Principal } from "./auth.js";
+import { canAccessAccount, type Principal } from "./auth.js";
 import type { AutomationRow, RevisionRow } from "./db.js";
 import { isTerminal, type RunManager } from "./runs.js";
 import { runResult, runView } from "./views.js";
@@ -85,11 +85,11 @@ export async function startRun(ctx: OperationsContext, principal: Principal, par
   if (!revision) return { status: 400, body: { error: `revision ${requestedRevision} is not published for this automation` } };
   let accountId = params.accountId;
   if (accountId === undefined && params.defaultLatestRevision) {
-    accountId = (db.prepare(`SELECT id FROM accounts WHERE tenant_id = ? ORDER BY id LIMIT 1`).get(principal.tenantId) as { id: string } | undefined)?.id;
+    accountId = principal.accountIds?.[0] ?? (db.prepare(`SELECT id FROM accounts WHERE tenant_id = ? ORDER BY id LIMIT 1`).get(principal.tenantId) as { id: string } | undefined)?.id;
   }
   if (typeof accountId !== "string" || !accountId) return { status: 400, body: { error: "'accountId' is required" } };
   const account = db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId);
-  if (!account) return { status: 403, body: { error: "account is not available to this key" } };
+  if (!account || !canAccessAccount(principal, accountId)) return { status: 403, body: { error: "account is not available to this key" } };
   const adapter = db.prepare(`SELECT ar.id, ar.operation_version_id, ar.engine, ar.source
     FROM adapter_revisions ar LEFT JOIN publication_bindings b ON b.adapter_revision_id = ar.id
     WHERE ar.automation_id = ? AND ar.automation_revision = ?
@@ -137,10 +137,10 @@ export async function startContractRun(
   if (!definitionRow) return { status: 404, body: { error: "repository operation not found" } };
   let accountId = params.accountId;
   if (accountId === undefined) {
-    accountId = (db.prepare(`SELECT id FROM accounts WHERE tenant_id = ? ORDER BY id LIMIT 1`).get(principal.tenantId) as { id: string } | undefined)?.id;
+    accountId = principal.accountIds?.[0] ?? (db.prepare(`SELECT id FROM accounts WHERE tenant_id = ? ORDER BY id LIMIT 1`).get(principal.tenantId) as { id: string } | undefined)?.id;
   }
   if (typeof accountId !== "string" || !accountId) return { status: 400, body: { error: "'accountId' is required" } };
-  if (!db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId)) {
+  if (!canAccessAccount(principal, accountId) || !db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId)) {
     return { status: 404, body: { error: "account not found" } };
   }
   const created = await (ctx.execution ?? ctx.runs).create({
@@ -179,7 +179,7 @@ export async function startContractRun(
 
 export async function getRun(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
   const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
-  if (!run) return { status: 404, body: { error: "run not found" } };
+  if (!run || !canAccessAccount(principal, run.account_id)) return { status: 404, body: { error: "run not found" } };
   const verification = ctx.execution
     ? (run.result ? { accepted: run.state === "completed", checks: JSON.parse(run.result).checks } : null)
     : ctx.runs.events(runId).find(({ event }) => event.type === "verification")?.event ?? null;
@@ -224,12 +224,12 @@ export async function getContractRunResult(ctx: OperationsContext, principal: Pr
 
 export async function getRunStatus(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
   const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
-  return run ? { status: 200, body: runView(run) } : { status: 404, body: { error: "run not found" } };
+  return run && canAccessAccount(principal, run.account_id) ? { status: 200, body: runView(run) } : { status: 404, body: { error: "run not found" } };
 }
 
 export async function getRunResult(ctx: OperationsContext, principal: Principal, automationId: string, runId: string): Promise<OperationResponse> {
   const run = await scopedExecutionRun(ctx, principal.tenantId, automationId, runId);
-  if (!run) return { status: 404, body: { error: "run not found" } };
+  if (!run || !canAccessAccount(principal, run.account_id)) return { status: 404, body: { error: "run not found" } };
   if (!isTerminal(run.state)) return { status: 202, body: runView(run) };
   const result = runResult(run);
   if (!result) return { status: 409, body: { ...runView(run), error: `run ended in state '${run.state}' without an accepted result` } };
