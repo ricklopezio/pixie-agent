@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS pixie_execution.jobs (
 ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS operation_version_id text;
 ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS adapter_revision_id text;
 ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS started_at timestamptz;
+ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS cancel_requested boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_request_identity ON pixie_execution.jobs
   (tenant_id, caller_id, account_id, automation_id, revision, idempotency_key)
   WHERE idempotency_key IS NOT NULL;

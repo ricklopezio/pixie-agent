@@ -85,10 +85,14 @@ const postgres = env.PIXIE_EXECUTION_STORE === "postgres";
 if (postgres && !env.PIXIE_DATABASE_URL) throw new Error("Postgres execution requires PIXIE_DATABASE_URL");
 const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10 }) : undefined;
 // Migrations are an explicit deployment step, never silently applied at startup.
-if (executionPool) await executionPool.query("SELECT 'pixie_execution.append_event(uuid,uuid,jsonb)'::regprocedure");
+if (executionPool) await executionPool.query("SELECT 'pixie_execution.resume_read(text,uuid)'::regprocedure");
 const executionStore = executionPool ? new PostgresExecutionStore(executionPool) : undefined;
 const endpointExecution = executionStore ? new PostgresRuns(executionStore, params =>
-  selectEngine(params.definition, params.input as Record<string, string | number | boolean>)) : undefined;
+  selectEngine(params.definition, params.input as Record<string, string | number | boolean>), async run => {
+    const connection = db.prepare("SELECT c.state FROM connections c JOIN accounts a ON a.id=c.account_id WHERE c.account_id=? AND a.tenant_id=? AND c.state='connected'")
+      .get(run.account_id,run.tenant_id);
+    return Boolean(connection);
+  }) : undefined;
 const postgresWorker = executionStore ? new PostgresWorker({
   store: executionStore, workerId: `gateway-${randomBytes(12).toString("hex")}`, runner, scriptRunner,
   evidenceRoot: resolve(dataDir, "evidence"),

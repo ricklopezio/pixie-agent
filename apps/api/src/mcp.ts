@@ -69,10 +69,9 @@ function createServer(ctx: OperationsContext, principal: Principal) {
     description: "After a human completes account login, resume the same read-only job using its pinned version. Restarts the read; writes cannot be replayed.",
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
-    if (ctx.execution) return toolError("Postgres authentication recovery is not yet available");
-    const run = ctx.runs.get(runId);
+    const run = ctx.execution ? await ctx.execution.get(runId, principal.tenantId) : ctx.runs.get(runId);
     if (!run || run.kind !== "endpoint" || run.tenant_id !== principal.tenantId) return toolError("run not found");
-    const result = ctx.runs.resume(runId, principal.tenantId);
+    const result = ctx.execution ? await ctx.execution.resume(runId, principal.tenantId) : ctx.runs.resume(runId, principal.tenantId);
     return result.ok ? toolResult({runId, state: result.run!.state}) : toolError(result.error!);
   });
   return server;

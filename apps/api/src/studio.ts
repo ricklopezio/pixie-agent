@@ -305,7 +305,8 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
     });
 
     studio.post<{ Params: { id: string } }>("/studio/runs/:id/resume", async (req, reply) => {
-      const result = ctx.runs.resume(req.params.id, req.principal.tenantId);
+      const hostedRun = await ctx.execution?.get(req.params.id, req.principal.tenantId);
+      const result = hostedRun ? await ctx.execution!.resume(req.params.id, req.principal.tenantId) : ctx.runs.resume(req.params.id, req.principal.tenantId);
       if (result.ok && result.run?.kind === "test") {
         const resumed = result.run;
         void ctx.runs.waitForTerminal(resumed.id).then(finished => {
@@ -887,6 +888,11 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       return sendEvidenceFile(run.id, req.params.name, reply);
     });
     studio.post<{ Params: { runId: string } }>("/studio/runs/:runId/cancel", async (req, reply) => {
+      const hosted = await ctx.execution?.get(req.params.runId, req.principal.tenantId);
+      if (hosted) {
+        const result = await ctx.execution!.cancel(hosted.id, req.principal.tenantId);
+        return reply.code(result.ok ? 202 : 409).send(result);
+      }
       const run = ctx.runs.get(req.params.runId);
       if (!run || run.tenant_id !== req.principal.tenantId) return reply.code(404).send({ error: "not found" });
       const result = ctx.runs.cancel(run.id);

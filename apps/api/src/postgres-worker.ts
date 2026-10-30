@@ -42,17 +42,20 @@ export class PostgresWorker {
     let handle: WorkerHandle | undefined;
     let session: ExecutionSession | undefined;
     let lost = false;
+    let cancelRequested = false;
+    const requestCancel = () => { cancelRequested = true; abort.abort(); handle?.cancel(); };
     let heartbeat: Promise<void> | undefined;
     let eventWrites = Promise.resolve();
     const loseLease = () => { lost = true; abort.abort(); handle?.cancel(); };
     const pulse = setInterval(() => {
       if (heartbeat || lost) return;
-      heartbeat = store.heartbeat(job.id, token, seconds).then((ok) => {
+      heartbeat = store.heartbeat(job.id, token, seconds).then(async (ok) => {
         if (!ok) loseLease();
+        else if (await store.cancellationRequested(job.id, token)) requestCancel();
       }).catch(loseLease).finally(() => { heartbeat = undefined; });
     }, Math.max(100, Math.floor(seconds * 1000 / 3)));
     const deadline = setTimeout(() => { abort.abort(); handle?.cancel(); }, job.definition.limits.deadlineMs + 15_000);
-    let state: 'completed' | 'needs_review' | 'awaiting_auth' | 'failed' = 'failed';
+    let state: 'completed' | 'needs_review' | 'awaiting_auth' | 'failed' | 'cancelled' = 'failed';
     let result: Record<string, unknown> | null = null;
     let failure: Record<string, unknown> | null = null;
     let extraction: Extract<WorkerEvent, { type: 'extraction' }> | undefined;
@@ -61,6 +64,7 @@ export class PostgresWorker {
       session = await this.options.prepare(job, abort.signal);
       if (abort.signal.aborted) throw new Error('execution aborted');
       if (!await store.heartbeat(job.id, token, seconds)) { loseLease(); return { jobId: job.id, persisted: false }; }
+      if (await store.cancellationRequested(job.id, token)) { requestCancel(); throw new Error('cancelled before worker start'); }
       const command: WorkerCommand = {
         type: 'run', runId: job.id, accountId: job.account_id,
         ...job.selection, definition: job.definition,
@@ -82,7 +86,8 @@ export class PostgresWorker {
       const finished = await handle.finished;
       await eventWrites;
       if (lost) return { jobId: job.id, persisted: false };
-      if (abort.signal.aborted) throw new Error('execution deadline exceeded');
+      if (await store.cancellationRequested(job.id, token)) requestCancel();
+      if (abort.signal.aborted) throw new Error('execution deadline exceeded or cancelled');
       if (finished.outcome === 'extracted' && extraction) {
         if (!await store.beginVerification(job.id, token)) { loseLease(); return { jobId: job.id, persisted: false }; }
         const observed = extraction as Extract<WorkerEvent, { type: 'extraction' }>;
@@ -118,6 +123,11 @@ export class PostgresWorker {
       clearTimeout(deadline);
       await heartbeat;
       await eventWrites;
+    }
+    if (cancelRequested) {
+      state = job.effect === 'write' && handle ? 'needs_review' : 'cancelled';
+      result = null;
+      failure = { reason: 'cancellation requested', ...(state === 'needs_review' ? { outcome: 'unknown' } : {}) };
     }
     if (lost || !released) return { jobId: job.id, persisted: false };
     return { jobId: job.id, persisted: await store.finish(job.id, token, state, result, failure) };

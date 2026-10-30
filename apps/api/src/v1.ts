@@ -107,17 +107,15 @@ export function registerV1Routes(app: FastifyInstance, ctx: V1Context) {
     v1.post<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/resume", async (req, reply) => {
       const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
-      if (ctx.execution) return reply.code(501).send({ error: "Postgres authentication recovery is not yet available" });
-      const result = ctx.runs.resume(run.id, req.principal.tenantId);
+      const result = ctx.execution ? await ctx.execution.resume(run.id, req.principal.tenantId) : ctx.runs.resume(run.id, req.principal.tenantId);
       return reply.code(result.status).send(result.ok ? { ...result, run: runView(result.run!) } : { error: result.error });
     });
 
     v1.post<{ Params: RunParams }>("/v1/automations/:id/runs/:runId/cancel", async (req, reply) => {
       const run = await ownedRun(req.params, req.principal.tenantId);
       if (!run) return reply.code(404).send({ error: "run not found" });
-      if (ctx.execution) return reply.code(501).send({ error: "Postgres cancellation is not yet available" });
-      const result = ctx.runs.cancel(run.id);
-      return reply.code(result.ok ? 202 : 409).send({ ...result, run: runView(ctx.runs.get(run.id)!) });
+      const result = ctx.execution ? await ctx.execution.cancel(run.id, req.principal.tenantId) : ctx.runs.cancel(run.id);
+      return reply.code(result.ok ? 202 : 409).send({ ...result, run: runView((ctx.execution ? await ctx.execution.get(run.id, req.principal.tenantId) : ctx.runs.get(run.id))!) });
     });
 
     v1.post<{ Params: { repo: string; method: string }; Querystring: { version?: string }; Body: { accountId?: unknown; input?: unknown } }>(

@@ -88,6 +88,22 @@ export class PostgresExecutionStore {
     return rows[0]!.count;
   }
 
+  async resumeRead(tenantId: string, jobId: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>('SELECT pixie_execution.resume_read($1,$2) AS ok', [tenantId, jobId]);
+    return rows[0]!.ok;
+  }
+
+  async cancel(tenantId: string, jobId: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>('SELECT pixie_execution.cancel($1,$2) AS ok', [tenantId, jobId]);
+    return rows[0]!.ok;
+  }
+
+  async cancellationRequested(jobId: string, token: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ cancel_requested: boolean }>(
+      'SELECT cancel_requested FROM pixie_execution.jobs WHERE id=$1 AND lease_token=$2', [jobId, token]);
+    return rows[0]?.cancel_requested ?? false;
+  }
+
   async appendEvent(jobId: string, token: string, event: Record<string, unknown>): Promise<boolean> {
     const { rows } = await this.pool.query<{ ok: boolean }>(
       'SELECT pixie_execution.append_event($1,$2,$3::jsonb) AS ok', [jobId, token, JSON.stringify(event)]);

@@ -20,7 +20,7 @@ const account = `acct_${randomUUID().replaceAll('-', '')}`;
 const artifacts = resolve(root, '.pixie/postgres-hn', tenant);
 const browsers = new BrowserPool({ root: resolve(artifacts, 'browser'), basePort: 9533, mode: 'headless' });
 try {
-  for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql']) {
+  for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql', '005_controls.sql']) {
     await db.query(await readFile(resolve(root, 'deploy/postgres', file), 'utf8'));
   }
   const active = await db.query("SELECT count(*)::integer AS count FROM pixie_execution.jobs WHERE state IN ('queued','running','verifying')");

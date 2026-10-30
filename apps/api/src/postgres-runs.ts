@@ -9,7 +9,8 @@ import { runView } from './views.js';
  */
 export class PostgresRuns {
   constructor(private readonly store: PostgresExecutionStore,
-    private readonly selectEngine: (params: CreateRunParams) => EngineSelection) {}
+    private readonly selectEngine: (params: CreateRunParams) => EngineSelection,
+    private readonly canResume: (run: RunRow) => Promise<boolean> = async () => false) {}
 
   async create(params: CreateRunParams): Promise<CreateRunResult> {
     const errors = validateInput(inputJsonSchema(params.definition), params.input);
@@ -42,6 +43,22 @@ export class PostgresRuns {
 
   async list(tenantId: string, automationId?: string): Promise<RunRow[]> {
     return (await this.store.list(tenantId, automationId)).map(postgresRunRow);
+  }
+
+  async resume(runId: string, tenantId: string) {
+    const run = await this.get(runId, tenantId);
+    if (!run) return { ok: false, status: 404, error: 'run not found' };
+    if (run.state !== 'awaiting_auth') return { ok: false, status: 409, error: 'only a run awaiting authentication can resume' };
+    if (!await this.canResume(run)) return { ok: false, status: 409, error: 'complete the account login handoff first' };
+    if (!await this.store.resumeRead(tenantId, runId)) return { ok: false, status: 409, error: 'write replay, held accounts, and duplicate resumes are refused' };
+    return { ok: true, status: 202, run: await this.get(runId, tenantId) };
+  }
+
+  async cancel(runId: string, tenantId: string) {
+    const run = await this.get(runId, tenantId);
+    if (!run) return { ok: false, state: null };
+    const ok = await this.store.cancel(tenantId, runId);
+    return { ok, state: (await this.get(runId, tenantId))!.state };
   }
 
   async evidence(runId: string, tenantId: string) {

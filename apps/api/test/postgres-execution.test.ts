@@ -21,7 +21,7 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
   const tenant = `adapter-${randomUUID()}`;
   const store = new PostgresExecutionStore(pool);
   try {
-    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql']) {
+    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql', '005_controls.sql']) {
       await pool.query(await readFile(new URL(`../../../deploy/postgres/${file}`, import.meta.url), 'utf8'));
     }
     await pool.query('INSERT INTO pixie_execution.accounts VALUES ($1,$2,false)', [tenant, 'account']);
@@ -64,7 +64,8 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       assert.equal(executed?.result !== null, expected === 'completed');
     }
     assert.equal(releases, 3);
-    const bridge = new PostgresRuns(store, () => ({ engine: 'scripted', script: [] }));
+    let loginReady = false;
+    const bridge = new PostgresRuns(store, () => ({ engine: 'scripted', script: [] }), async () => loginReady);
     const params = { tenantId: tenant, accountId: 'account', callerId: 'client', automationId: 'eligibility',
       revision: 1, definition: eligibilityOverviewDefinition(), input: { memberId: 'DEMO-1001' },
       kind: 'endpoint' as const, idempotencyKey: 'bridge', operationVersionId: 'operation-v1', adapterRevisionId: 'adapter-v1' };
@@ -85,6 +86,30 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
     const conflict = await bridge.create({ ...params, input: { memberId: 'DEMO-1002' } });
     assert.equal(conflict.ok, false);
     if (!conflict.ok) assert.equal(conflict.status, 409);
+    const waiting = await bridge.create({ ...params, idempotencyKey: 'resume-control', input: { memberId: 'DEMO-LOGIN' } });
+    if (!waiting.ok) throw new Error('failed to queue login job');
+    await worker.runOne();
+    assert.equal((await bridge.resume(waiting.run.id, 'other-tenant')).status, 404);
+    assert.equal((await bridge.resume(waiting.run.id, tenant)).status, 409);
+    loginReady = true;
+    const resumed = await bridge.resume(waiting.run.id, tenant);
+    assert.equal(resumed.status, 202);
+    assert.equal(resumed.run?.id, waiting.run.id);
+    assert.equal(resumed.run?.input, waiting.run.input);
+    assert.equal((await bridge.resume(waiting.run.id, tenant)).status, 409);
+    assert.equal((await bridge.cancel(waiting.run.id, 'other-tenant')).ok, false);
+    assert.equal((await bridge.cancel(waiting.run.id, tenant)).state, 'cancelled');
+    assert.equal((await bridge.cancel(waiting.run.id, tenant)).ok, false);
+    assert.equal(await worker.runOne(), undefined, 'cancelled queued work must never execute');
+    await store.ensureAccount(tenant, 'write-account');
+    const write = await store.submit({ ...request, account_id: 'write-account', idempotency_key: 'write-control',
+      effect: 'write', definition: { ...request.definition, effect: 'write' } });
+    const claimedWrite = await store.claim('write-controller');
+    assert.equal(claimedWrite?.id, write.job.id);
+    assert.equal(await store.finish(write.job.id, claimedWrite!.lease_token!, 'awaiting_auth', null, { reason: 'login' }), true);
+    assert.equal((await bridge.resume(write.job.id, tenant)).status, 409, 'write cannot be replayed after login');
+    await pool.query("UPDATE pixie_execution.jobs SET state='needs_review',failure='{\"outcome\":\"unknown\"}' WHERE id=$1", [write.job.id]);
+    assert.equal((await pool.query('SELECT recovery_required FROM pixie_execution.accounts WHERE tenant_id=$1 AND account_id=$2', [tenant, 'write-account'])).rows[0].recovery_required, true);
     await pool.query("INSERT INTO pixie_execution.accounts VALUES ('tenant_demo','acct_demo',false)");
     const app = await testApp({}, { endpointExecution: bridge });
     const client = new Client({ name: 'postgres-integration', version: '1' });
@@ -138,6 +163,22 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       await pool.query("DELETE FROM pixie_execution.accounts WHERE tenant_id='tenant_demo'");
     }
     // Lose the lease while the worker is alive; no result may be published.
+    const cancelJob = await store.submit({ ...request, idempotency_key: 'active-cancel' });
+    const cancelRunner = new FakeRunner({ delayMs: 700 });
+    const startCancelable = cancelRunner.start.bind(cancelRunner);
+    let cancelObserved = false;
+    cancelRunner.start = (...args) => {
+      const active = startCancelable(...args);
+      const requested = store.cancel(tenant, cancelJob.job.id);
+      return { finished: Promise.all([active.finished, requested]).then(([finished]) => finished),
+        cancel: () => { cancelObserved = true; active.cancel(); } };
+    };
+    const cancellingWorker = new PostgresWorker({ store, workerId: 'cancel-worker', runner: cancelRunner,
+      leaseSeconds: 1, evidenceRoot: '/tmp/pixie-pg-cancel-test',
+      prepare: async () => ({ secrets: {}, release: async () => {} }) });
+    assert.deepEqual(await cancellingWorker.runOne(), { jobId: cancelJob.job.id, persisted: true });
+    assert.equal(cancelObserved, true);
+    assert.equal((await store.get(tenant, cancelJob.job.id))?.state, 'cancelled');
     const expired = await store.submit({ ...request, idempotency_key: 'lost-lease' });
     const slow = new FakeRunner({ delayMs: 700 });
     let cancelled = false;

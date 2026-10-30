@@ -35,7 +35,7 @@ BEGIN
   UPDATE pixie_execution.jobs SET state=p_state, result=p_result, failure=p_failure,
     finished_at=clock_timestamp(), lease_token=NULL, lease_until=NULL
     WHERE id=p_id AND lease_token=p_token AND lease_until>clock_timestamp()
-      AND state IN ('running','verifying') AND (p_state<>'completed' OR state='verifying');
+      AND state IN ('running','verifying') AND (p_state<>'completed' OR (state='verifying' AND NOT cancel_requested));
   IF NOT FOUND THEN RETURN false; END IF;
   INSERT INTO pixie_execution.events(job_id,event)
     VALUES(p_id,jsonb_build_object('type','state','state',p_state));
