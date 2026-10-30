@@ -85,7 +85,7 @@ const postgres = env.PIXIE_EXECUTION_STORE === "postgres";
 if (postgres && !env.PIXIE_DATABASE_URL) throw new Error("Postgres execution requires PIXIE_DATABASE_URL");
 const executionPool = postgres ? new Pool({ connectionString: env.PIXIE_DATABASE_URL, max: 10 }) : undefined;
 // Migrations are an explicit deployment step, never silently applied at startup.
-if (executionPool) await executionPool.query("SELECT 'pixie_execution.resume_read(text,uuid)'::regprocedure");
+if (executionPool) await executionPool.query("SELECT 'pixie_execution.reconcile(text,uuid,text,text,text,text)'::regprocedure");
 const executionStore = executionPool ? new PostgresExecutionStore(executionPool) : undefined;
 const endpointExecution = executionStore ? new PostgresRuns(executionStore, params =>
   selectEngine(params.definition, params.input as Record<string, string | number | boolean>), async run => {

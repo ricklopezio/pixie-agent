@@ -877,7 +877,7 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
     });
     studio.get<{ Params: { runId: string } }>("/studio/runs/:runId", async (req, reply) => {
       const hosted = await ctx.execution?.evidence(req.params.runId, req.principal.tenantId);
-      if (hosted) return hosted;
+      if (hosted) return { ...hosted, recovery: await ctx.execution!.recovery(req.params.runId, req.principal.tenantId) };
       const run = ctx.runs.get(req.params.runId);
       if (!run || run.tenant_id !== req.principal.tenantId) return reply.code(404).send({ error: "not found" });
       return runEvidence(db, ctx.runs, run, `/studio/runs/${run.id}/evidence`);
@@ -887,6 +887,27 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       if (!run || run.tenant_id !== req.principal.tenantId) return reply.code(404).send({ error: "not found" });
       return sendEvidenceFile(run.id, req.params.name, reply);
     });
+    studio.post<{ Params: { runId: string }; Body: {
+      outcome: 'applied' | 'not_applied' | 'read_interrupted'; fencingEvidence: string; stateEvidence: string;
+      controllerStopped: true; externalStateChecked: true;
+    } }>("/studio/runs/:runId/reconcile", { schema: { body: {
+      type: 'object', additionalProperties: false,
+      required: ['outcome','fencingEvidence','stateEvidence','controllerStopped','externalStateChecked'],
+      properties: {
+        outcome: { type: 'string', enum: ['applied','not_applied','read_interrupted'] },
+        fencingEvidence: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' },
+        stateEvidence: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' },
+        controllerStopped: { const: true }, externalStateChecked: { const: true }
+      }
+    } } }, async (req, reply) => {
+      if (!ctx.execution) return reply.code(409).send({ error: 'reviewed recovery requires Postgres execution' });
+      const result = await ctx.execution.reconcile(req.params.runId, req.principal.tenantId, {
+        actorId: req.principal.keyId, outcome: req.body.outcome,
+        fencingEvidence: req.body.fencingEvidence.trim(), stateEvidence: req.body.stateEvidence.trim()
+      });
+      return reply.code(result.status).send(result);
+    });
+
     studio.post<{ Params: { runId: string } }>("/studio/runs/:runId/cancel", async (req, reply) => {
       const hosted = await ctx.execution?.get(req.params.runId, req.principal.tenantId);
       if (hosted) {

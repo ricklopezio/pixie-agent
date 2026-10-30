@@ -162,6 +162,8 @@ export interface SpendSummary {
 }
 
 export interface RunEvidence {
+  recovery?: { held: boolean; eligible: boolean; effect: 'read' | 'write'; actorId: string | null;
+    outcome: string | null; fencingEvidence: string | null; stateEvidence: string | null; reviewedAt: string | null };
   run: Run;
   timeline: { seq: number; at: string; event: Record<string, unknown> & { type: string } }[];
   checkpoints: Record<string, unknown>[];

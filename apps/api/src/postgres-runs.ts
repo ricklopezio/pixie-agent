@@ -61,6 +61,18 @@ export class PostgresRuns {
     return { ok, state: (await this.get(runId, tenantId))!.state };
   }
 
+  recovery(runId: string, tenantId: string) { return this.store.recovery(tenantId, runId); }
+
+  async reconcile(runId: string, tenantId: string, review: Parameters<PostgresExecutionStore['reconcile']>[2]) {
+    if (!await this.get(runId, tenantId)) return { status: 404, error: 'run not found' };
+    const current = await this.recovery(runId, tenantId);
+    if (!current?.eligible || !current.held || current.reviewedAt) return { status: 409, error: 'run is not awaiting recovery review' };
+    if ((current.effect === 'read') !== (review.outcome === 'read_interrupted')) return { status: 400, error: 'outcome must match the operation effect' };
+    const ok = await this.store.reconcile(tenantId, runId, review);
+    return ok ? { status: 200, recovery: await this.recovery(runId, tenantId) }
+      : { status: 409, error: 'account has active work or this review was already recorded' };
+  }
+
   async evidence(runId: string, tenantId: string) {
     const run = await this.get(runId, tenantId);
     if (!run) return undefined;

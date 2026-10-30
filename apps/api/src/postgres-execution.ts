@@ -83,6 +83,21 @@ export class PostgresExecutionStore {
     return rows[0]!.ok;
   }
 
+  async recovery(tenantId: string, jobId: string) {
+    const job = await this.get(tenantId, jobId);
+    if (!job) return undefined;
+    const { rows } = await this.pool.query<{
+      held: boolean; actorId: string | null; outcome: string | null;
+      fencingEvidence: string | null; stateEvidence: string | null; reviewedAt: Date | null;
+    }>(`SELECT a.recovery_required AS held, r.actor_id AS "actorId", r.outcome,
+      r.fencing_evidence AS "fencingEvidence", r.state_evidence AS "stateEvidence", r.reviewed_at AS "reviewedAt"
+      FROM pixie_execution.accounts a LEFT JOIN pixie_execution.reconciliations r ON r.job_id=$3
+      WHERE a.tenant_id=$1 AND a.account_id=$2`, [tenantId, job.account_id, jobId]);
+    return { ...rows[0]!, effect: job.effect,
+      eligible: ['failed','needs_review'].includes(job.state) &&
+        (job.failure?.outcome === 'unknown' || job.failure?.reason === 'worker lease expired') };
+  }
+
   /** Caller must authenticate an operator and verify fencing/state evidence.
    * This records review, never turns an uncertain mutation into a success. */
   async reconcile(tenantId: string, jobId: string, review: {

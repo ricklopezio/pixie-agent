@@ -7,6 +7,7 @@ import { hackerNewsFrontPageDefinition, eligibilityOverviewDefinition } from '@g
 import { PostgresExecutionStore } from '../src/postgres-execution.js';
 import { PostgresWorker } from '../src/postgres-worker.js';
 import { FakeRunner, testApp, publishEligibility, call, TOKENS } from './helpers.js';
+import { createApiKey } from '../src/auth.js';
 import { PostgresRuns } from '../src/postgres-runs.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -156,6 +157,26 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       assert.ok((list.json() as { id: string }[]).some(x => x.id === apiId));
       assert.equal(await store.appendEvent(apiId, randomUUID(), { type: 'late' }), false);
       assert.deepEqual(await store.events('other-tenant', apiId), []);
+      const uncertain = await store.submit({ ...request, tenant_id: 'tenant_demo', account_id: 'acct_demo',
+        idempotency_key: 'studio-recovery', effect: 'write', definition: { ...eligibilityOverviewDefinition(), effect: 'write' },
+        input: { memberId: 'DEMO-2001' } });
+      await worker.runOne();
+      const recoveryPath = `/studio/runs/${uncertain.job.id}/reconcile`;
+      const reviewBody = { outcome: 'not_applied', fencingEvidence: 'fixture: controller terminated',
+        stateEvidence: 'fixture: unchanged record read back', controllerStopped: true, externalStateChecked: true };
+      assert.equal((await call(app.app, TOKENS.client, 'POST', recoveryPath, reviewBody)).status, 403);
+      const otherDeveloper = createApiKey(app.db, 'tenant_other', 'other developer', 'developer').token;
+      assert.equal((await call(app.app, otherDeveloper, 'POST', recoveryPath, reviewBody)).status, 404);
+      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, { ...reviewBody, controllerStopped: false })).status, 400);
+      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, { ...reviewBody, stateEvidence: '   ' })).status, 400);
+      const heldView = await call(app.app, TOKENS.developer, 'GET', `/studio/runs/${uncertain.job.id}`);
+      assert.equal((heldView.json.recovery as { held: boolean }).held, true);
+      const reviewed = await call(app.app, TOKENS.developer, 'POST', recoveryPath, reviewBody);
+      assert.equal(reviewed.status, 200);
+      assert.equal((reviewed.json.recovery as { held: boolean }).held, false);
+      assert.ok((reviewed.json.recovery as { actorId: string }).actorId);
+      assert.equal((await call(app.app, TOKENS.developer, 'POST', recoveryPath, reviewBody)).status, 409);
+      assert.equal((await store.get('tenant_demo', uncertain.job.id))?.state, 'needs_review');
       const address = await app.app.listen({ host: '127.0.0.1', port: 0 });
       await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${TOKENS.client}` } }
@@ -173,6 +194,7 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       assert.equal(response.result.accepted, true);
     } finally {
       await client.close(); await app.shutdown(); app.db.close();
+      await pool.query("DELETE FROM pixie_execution.reconciliations WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id='tenant_demo')");
       await pool.query("DELETE FROM pixie_execution.events WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id='tenant_demo')");
       await pool.query("DELETE FROM pixie_execution.jobs WHERE tenant_id='tenant_demo'");
       await pool.query("DELETE FROM pixie_execution.accounts WHERE tenant_id='tenant_demo'");

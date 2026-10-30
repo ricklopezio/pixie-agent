@@ -1,3 +1,4 @@
+import { RecoveryPanel } from "./RecoveryPanel";
 import { useEffect, useRef, useState } from "react";
 import { apiUrl, api, getToken, TERMINAL, type RunEvidence } from "./api";
 import { navigate, StateBadge } from "./App";
@@ -92,6 +93,7 @@ export function RunInspector({ runId }: { runId: string }) {
         <div><span>Worker time</span><strong>{m ? `${(m.elapsedMs / 1000).toFixed(1)}s` : "Running"}</strong></div>
       </div>
       {run.failure && <div className="notice">{run.failure.reason}</div>}
+      {evidence.recovery && <RecoveryPanel key={run.id} runId={run.id} recovery={evidence.recovery} onReviewed={() => refresh(n => n + 1)} />}
       {run.state === "awaiting_auth" && <div className="panel">
         <h3>Complete the account login, then resume this job</h3>
         <p className="muted">Read-only workflows restart from their entry point using the same job and tested version. Write workflows require explicit recovery.</p>
