@@ -21,7 +21,7 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
   const tenant = `adapter-${randomUUID()}`;
   const store = new PostgresExecutionStore(pool);
   try {
-    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql', '005_controls.sql']) {
+    for (const file of ['001_execution.sql', '002_completion.sql', '003_admission.sql', '004_events.sql', '005_controls.sql', '006_reconciliation.sql']) {
       await pool.query(await readFile(new URL(`../../../deploy/postgres/${file}`, import.meta.url), 'utf8'));
     }
     await pool.query('INSERT INTO pixie_execution.accounts VALUES ($1,$2,false)', [tenant, 'account']);
@@ -177,6 +177,25 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       await pool.query("DELETE FROM pixie_execution.jobs WHERE tenant_id='tenant_demo'");
       await pool.query("DELETE FROM pixie_execution.accounts WHERE tenant_id='tenant_demo'");
     }
+    const review = { actorId: 'operator', outcome: 'not_applied' as const,
+      fencingEvidence: 'fixture: browser controller released', stateEvidence: 'fixture: original record state observed' };
+    // A legacy/recovered account can contain more than one unresolved job.
+    const secondUnknown = await store.submit({ ...request, account_id: 'rejected-write-account',
+      idempotency_key: 'historical-unknown', effect: 'write' });
+    await pool.query("UPDATE pixie_execution.jobs SET state='needs_review',failure='{\"outcome\":\"unknown\"}' WHERE id=$1", [secondUnknown.job.id]);
+    assert.equal(await store.reconcile('other-tenant', rejectedWrite.job.id, review), false);
+    await assert.rejects(store.reconcile(tenant, rejectedWrite.job.id, { ...review, fencingEvidence: '' }));
+    assert.equal(await store.reconcile(tenant, rejectedWrite.job.id, review), true);
+    assert.equal(await store.reconcile(tenant, rejectedWrite.job.id, review), false, 'review is not overwritten');
+    assert.equal(await worker.runOne(), undefined, 'all unknown outcomes must be reconciled before release');
+    await assert.rejects(store.reconcile(tenant, secondUnknown.job.id, { ...review, outcome: 'read_interrupted' }));
+    assert.equal(await store.reconcile(tenant, secondUnknown.job.id, review), true);
+    assert.equal((await store.get(tenant, rejectedWrite.job.id))?.state, 'needs_review');
+    assert.equal((await store.get(tenant, rejectedWrite.job.id))?.result, null);
+    assert.deepEqual(await worker.runOne(), { jobId: afterRejectedWrite.job.id, persisted: true });
+    assert.equal((await store.submit({ ...request, account_id: 'rejected-write-account',
+      idempotency_key: 'rejected-write', effect: 'write', input: { memberId: 'DEMO-2001' },
+      definition: { ...eligibilityOverviewDefinition(), effect: 'write' } })).job.id, rejectedWrite.job.id);
     // Lose the lease while the worker is alive; no result may be published.
     const cancelJob = await store.submit({ ...request, idempotency_key: 'active-cancel' });
     const cancelRunner = new FakeRunner({ delayMs: 700 });
@@ -212,6 +231,7 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
     assert.equal((await store.get(tenant, expired.job.id))?.result, null);
     assert.equal(await store.recoverExpired(), 1);
   } finally {
+    await pool.query('DELETE FROM pixie_execution.reconciliations WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id=$1)', [tenant]);
     await pool.query('DELETE FROM pixie_execution.events WHERE job_id IN (SELECT id FROM pixie_execution.jobs WHERE tenant_id=$1)', [tenant]);
     await pool.query('DELETE FROM pixie_execution.jobs WHERE tenant_id=$1', [tenant]);
     await pool.query('DELETE FROM pixie_execution.accounts WHERE tenant_id=$1', [tenant]);

@@ -83,6 +83,18 @@ export class PostgresExecutionStore {
     return rows[0]!.ok;
   }
 
+  /** Caller must authenticate an operator and verify fencing/state evidence.
+   * This records review, never turns an uncertain mutation into a success. */
+  async reconcile(tenantId: string, jobId: string, review: {
+    actorId: string; outcome: 'applied' | 'not_applied' | 'read_interrupted';
+    fencingEvidence: string; stateEvidence: string;
+  }): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: boolean }>(
+      'SELECT pixie_execution.reconcile($1,$2,$3,$4,$5,$6) AS ok',
+      [tenantId, jobId, review.actorId, review.outcome, review.fencingEvidence, review.stateEvidence]);
+    return rows[0]!.ok;
+  }
+
   async recoverExpired(): Promise<number> {
     const { rows } = await this.pool.query<{ count: number }>('SELECT pixie_execution.recover_expired() AS count');
     return rows[0]!.count;

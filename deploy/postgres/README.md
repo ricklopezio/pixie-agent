@@ -16,6 +16,7 @@ docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ER
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < deploy/postgres/003_admission.sql
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < deploy/postgres/004_events.sql
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < deploy/postgres/005_controls.sql
+docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < deploy/postgres/006_reconciliation.sql
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < tests/postgres/admission.sql
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < tests/postgres/execution.sql
 docker exec -i pixie-postgres-acceptance psql -U postgres -d pixie_test -v ON_ERROR_STOP=1 < tests/postgres/completion.sql
@@ -70,3 +71,9 @@ This is a transitional single-gateway deployment: identity/catalog, authoring, a
 The controls migration adds queued cancellation, active cancellation requests, and immutable read resumption. Active cancellation retains the lease until the worker has stopped and released its browser. Cancelled writes with a started worker are classified as unknown and hold their account; successful completion cannot overwrite a cancellation request. The actual database/worker tests cover login readiness, tenant denial, duplicate resume, no write replay, queued cancellation, active worker cancellation, and account holds. The actual Melio login/resume and CRUD acceptance run is still pending.
 
 Rejected verification after a write is also an unknown outcome: the external mutation may have occurred even though its extracted result is unacceptable. The worker returns no accepted result and holds the account. The database integration test queues a follow-up job and verifies that it cannot execute on that account before reconciliation.
+
+## Reviewed recovery foundation
+
+Migration `006_reconciliation.sql` adds a private operator review journal. The trusted store method `reconcile` requires an actor, an effect-compatible observed outcome, evidence that the former browser controller is fenced, and evidence of the external record state. It refuses review while an account has an active controller, cannot overwrite a prior review, and releases the account only after every uncertain/expired job has a review. Original failures, snapshots, results, and idempotency identities remain unchanged; reconciliation never replays the job or manufactures verified success.
+
+The database cannot determine whether an operator's evidence is truthful. An authenticated recovery interface must validate the evidence and operator permissions before calling this method. That interface and automated session-fencing verification are still pending; this method is not exposed to agents or public API clients. Do not manually clear account holds to bypass review. The integration test uses explicitly synthetic evidence and verifies cross-tenant rejection, required evidence, outcome validation, multiple unresolved jobs, and continued request deduplication after release.
