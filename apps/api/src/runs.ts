@@ -154,24 +154,32 @@ export class RunManager {
       started_at: null,
       finished_at: null
     };
-    this.db
-      .prepare(
+    // Resolve and serialize before writing: a provider/configuration failure must
+    // not consume an idempotency key or leave a job without its executable snapshot.
+    const selection: EngineSelection = params.engine || params.adapterSource
+      ? {
+          ...(params.engine === "scripted" ? this.options.selectEngine(params.definition, input as Record<string, string | number | boolean>) : {}),
+          engine: params.engine ?? "script",
+          ...(params.adapterSource ? { adapterSource: params.adapterSource } : {})
+        }
+      : this.options.selectEngine(params.definition, input as Record<string, string | number | boolean>);
+    const definitionJson = JSON.stringify(params.definition);
+    const selectionJson = JSON.stringify(selection);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare(
         `INSERT INTO runs (id, tenant_id, automation_id, revision, operation_version_id, adapter_revision_id, account_id, connection_id, caller_id, kind, state, input, idempotency_key, request_hash, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(run.id, run.tenant_id, run.automation_id, run.revision, run.operation_version_id, run.adapter_revision_id, run.account_id, run.connection_id, run.caller_id, run.kind, run.state, run.input, run.idempotency_key, run.request_hash, run.created_at);
-    if (params.engine || params.adapterSource) {
-      this.requestedSelections.set(run.id, {
-        ...(params.engine === "scripted" ? this.options.selectEngine(params.definition, input as Record<string, string | number | boolean>) : {}),
-        engine: params.engine ?? "script",
-        ...(params.adapterSource ? { adapterSource: params.adapterSource } : {})
-      });
+      ).run(run.id, run.tenant_id, run.automation_id, run.revision, run.operation_version_id, run.adapter_revision_id, run.account_id, run.connection_id, run.caller_id, run.kind, run.state, run.input, run.idempotency_key, run.request_hash, run.created_at);
+      this.db.prepare(`INSERT INTO run_snapshots (run_id, definition, selection) VALUES (?, ?, ?)`)
+        .run(run.id, definitionJson, selectionJson);
+      this.recordEvent(run.id, { type: "queued", position: (this.queues.get(run.account_id)?.length ?? 0) + (this.active.has(run.account_id) ? 1 : 0) });
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
     }
-    const selection = this.requestedSelections.get(run.id) ?? this.options.selectEngine(params.definition, input as Record<string, string | number | boolean>);
     this.requestedSelections.set(run.id, selection);
-    this.db.prepare(`INSERT INTO run_snapshots (run_id, definition, selection) VALUES (?, ?, ?)`)
-      .run(run.id, JSON.stringify(params.definition), JSON.stringify(selection));
-    this.recordEvent(run.id, { type: "queued", position: (this.queues.get(run.account_id)?.length ?? 0) + (this.active.has(run.account_id) ? 1 : 0) });
     this.enqueue(run.account_id, run.id, params.definition);
     return { ok: true, run, reused: false };
   }
