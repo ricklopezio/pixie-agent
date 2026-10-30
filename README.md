@@ -130,7 +130,7 @@ The catalog stores review exports of published workflows, excluding runtime cred
 
 For optional Supabase Auth, set `SUPABASE_URL`, `SUPABASE_PUBLIC_KEY`, `SUPABASE_OWNER_ID`, and optionally comma-separated `SUPABASE_CLIENT_IDS`. Supply an existing Supabase **user access token** as the gateway bearer token (or Studio developer token). Each JWT is validated with Supabase; only allowlisted users gain access. Hosted Studio supports owner email/password sign-in when its Supabase build configuration is supplied. Gateway API keys remain supported for agents.
 
-**Execution state still uses SQLite, not Supabase Postgres.** This is one runtime process per customer installation. A single-owner Supabase/Render deployment has been exercised; background worker separation and Postgres live job storage remain follow-up work. The Render command deploys an existing configured service; it does not provision a complete stack.
+**Published endpoint execution supports Supabase Postgres** with `PIXIE_EXECUTION_STORE=postgres`; SQLite remains the default and holds identity, authoring, and the workflow catalog. A hosted read has been verified through Supabase, Render, and Browserbase with durable job state, lease release, and idempotent request reuse. This remains one gateway process per customer installation; it is not a fully replicated gateway. The Render command does not provision a complete production stack. See [Postgres deployment](deploy/postgres/README.md) for explicit migrations and runtime privileges.
 
 ### Human login and resumption
 
@@ -177,7 +177,7 @@ Before upgrading an existing installation with saved account secrets, follow the
 
 Use the supplied `Dockerfile` for Render and `supabase/functions/pixie` for the API front door. The current Docker image uses Browserbase and does not install local Chrome. Local development still defaults to Chrome when Browserbase is not configured.
 
-See the [hosted demo guide](docs/hosted-demo.md) for invocation and export commands. **This is the current deployment architecture, not a claim of full production hardening:** live job state is still SQLite on one Render instance; Supabase tables are exported snapshots, not a synchronized job queue. Worker leases, multi-instance scheduling, backups/recovery procedures, and broader authorization policies need completion before operating a shared service. Supabase Storage is a future option; it is not wired into evidence storage today.
+See the [hosted demo guide](docs/hosted-demo.md) for invocation and export commands. **This is the current deployment architecture, not a claim of full production hardening:** published endpoint jobs can use the private Postgres execution store with leases and recovery controls, while authoring and catalog state remain SQLite on one Render instance. The public catalog tables are exported snapshots. Full installation disaster recovery, evidence retention/storage, and replicated gateway operation remain incomplete. Supabase Storage is a future option; it is not wired into evidence storage today.
 
 ## Human-in-the-loop: login, save session, resume
 
