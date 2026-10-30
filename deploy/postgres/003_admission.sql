@@ -14,10 +14,10 @@ BEGIN
     RAISE EXCEPTION 'invalid job submission' USING ERRCODE='22023';
   END IF;
   INSERT INTO pixie_execution.jobs
-    (tenant_id,account_id,caller_id,automation_id,revision,idempotency_key,request_hash,effect,input,definition,selection)
+    (tenant_id,account_id,caller_id,automation_id,revision,idempotency_key,request_hash,effect,input,definition,selection,operation_version_id,adapter_revision_id)
     VALUES (p_job->>'tenant_id',p_job->>'account_id',p_job->>'caller_id',p_job->>'automation_id',
       (p_job->>'revision')::integer,p_job->>'idempotency_key',p_job->>'request_hash',p_job->>'effect',
-      p_job->'input',p_job->'definition',p_job->'selection')
+      p_job->'input',p_job->'definition',p_job->'selection',p_job->>'operation_version_id',p_job->>'adapter_revision_id')
     ON CONFLICT (tenant_id,caller_id,account_id,automation_id,revision,idempotency_key)
       WHERE idempotency_key IS NOT NULL DO NOTHING
     RETURNING * INTO saved;

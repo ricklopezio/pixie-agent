@@ -7,6 +7,7 @@ import { hackerNewsFrontPageDefinition, eligibilityOverviewDefinition } from '@g
 import { PostgresExecutionStore } from '../src/postgres-execution.js';
 import { PostgresWorker } from '../src/postgres-worker.js';
 import { FakeRunner } from './helpers.js';
+import { PostgresRuns } from '../src/postgres-runs.js';
 
 test('Postgres adapter: concurrent admission, tenant scope, claims and fenced completion', {
   skip: !process.env.PIXIE_TEST_DATABASE_URL
@@ -61,6 +62,27 @@ test('Postgres adapter: concurrent admission, tenant scope, claims and fenced co
       assert.equal(executed?.result !== null, expected === 'completed');
     }
     assert.equal(releases, 3);
+    const bridge = new PostgresRuns(store, () => ({ engine: 'scripted', script: [] }));
+    const params = { tenantId: tenant, accountId: 'account', callerId: 'client', automationId: 'eligibility',
+      revision: 1, definition: eligibilityOverviewDefinition(), input: { memberId: 'DEMO-1001' },
+      kind: 'endpoint' as const, idempotencyKey: 'bridge', operationVersionId: 'operation-v1', adapterRevisionId: 'adapter-v1' };
+    assert.equal((await bridge.create({ ...params, input: {} })).ok, false);
+    const bridgeRun = await bridge.create(params);
+    assert.equal(bridgeRun.ok, true);
+    if (!bridgeRun.ok) throw new Error('bridge failed');
+    assert.equal(bridgeRun.run.operation_version_id, 'operation-v1');
+    assert.equal(bridgeRun.run.adapter_revision_id, 'adapter-v1');
+    assert.equal(await bridge.get(bridgeRun.run.id, 'other'), undefined);
+    assert.deepEqual(await worker.runOne(), { jobId: bridgeRun.run.id, persisted: true });
+    const bridgeResult = await bridge.get(bridgeRun.run.id, tenant);
+    assert.equal(bridgeResult?.state, 'completed');
+    assert.ok(bridgeResult?.started_at);
+    assert.ok(bridgeResult?.finished_at);
+    const reusedBridge = await bridge.create(params);
+    assert.equal(reusedBridge.ok && reusedBridge.reused, true);
+    const conflict = await bridge.create({ ...params, input: { memberId: 'DEMO-1002' } });
+    assert.equal(conflict.ok, false);
+    if (!conflict.ok) assert.equal(conflict.status, 409);
     // Lose the lease while the worker is alive; no result may be published.
     const expired = await store.submit({ ...request, idempotency_key: 'lost-lease' });
     const slow = new FakeRunner({ delayMs: 700 });

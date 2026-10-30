@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS pixie_execution.jobs (
   finished_at timestamptz,
   FOREIGN KEY (tenant_id, account_id) REFERENCES pixie_execution.accounts
 );
+ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS operation_version_id text;
+ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS adapter_revision_id text;
+ALTER TABLE pixie_execution.jobs ADD COLUMN IF NOT EXISTS started_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_request_identity ON pixie_execution.jobs
   (tenant_id, caller_id, account_id, automation_id, revision, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
@@ -55,7 +58,7 @@ BEGIN
       FOR UPDATE SKIP LOCKED;
     IF NOT FOUND THEN CONTINUE; END IF;
     IF EXISTS (SELECT 1 FROM pixie_execution.jobs j WHERE j.tenant_id=a.tenant_id AND j.account_id=a.account_id AND j.state IN ('running','verifying')) THEN CONTINUE; END IF;
-    UPDATE pixie_execution.jobs SET state='running', worker_id=p_worker,
+    UPDATE pixie_execution.jobs SET state='running', started_at=clock_timestamp(), worker_id=p_worker,
       lease_token=gen_random_uuid(), lease_until=clock_timestamp()+make_interval(secs=>p_seconds)
       WHERE id=(SELECT j.id FROM pixie_execution.jobs j WHERE j.tenant_id=a.tenant_id AND j.account_id=a.account_id AND j.state='queued' ORDER BY created_at,id LIMIT 1)
       RETURNING * INTO claimed;

@@ -7,6 +7,16 @@ export interface ExecutionJob {
   id: string;
   tenant_id: string;
   account_id: string;
+  automation_id: string;
+  revision: number;
+  caller_id: string;
+  idempotency_key: string | null;
+  request_hash: string;
+  created_at: Date | string;
+  finished_at: Date | string | null;
+  started_at: Date | string | null;
+  operation_version_id: string | null;
+  adapter_revision_id: string | null;
   state: RunState;
   effect: 'read' | 'write';
   definition: AutomationDefinition;
@@ -26,6 +36,7 @@ export class PostgresExecutionStore {
 
   async submit(request: {
     tenant_id: string; account_id: string; caller_id: string; automation_id: string;
+    operation_version_id?: string | null; adapter_revision_id?: string | null;
     revision: number; idempotency_key?: string; request_hash: string;
     effect: 'read' | 'write'; input: Record<string, JsonValue>;
     definition: AutomationDefinition; selection: EngineSelection;
