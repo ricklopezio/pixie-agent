@@ -2,6 +2,8 @@
 
 **Your business processes, callable by your agents.**
 
+Website: [pixie.so](https://pixie.so/)
+
 Pixie is an open-source CLI and developer workspace for building, testing, publishing, and running customer-owned browser workflows. The runtime exposes versioned operations through REST, OpenAPI, and MCP. Studio shows the workflow, decision trace, verification, and evidence.
 
 ## Quick start: create a Hacker News endpoint
