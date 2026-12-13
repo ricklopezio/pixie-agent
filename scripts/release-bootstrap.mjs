@@ -20,6 +20,6 @@ run('npm', ['ci', '--include=dev']);
 run('npm', ['run', 'build']);
 const runtime = `${process.cwd()}/.runtime`;
 run('sh', ['-c', 'curl -LsSf https://astral.sh/uv/0.9.7/install.sh | sh'], { env: { ...env, UV_INSTALL_DIR: `${runtime}/bin`, UV_NO_MODIFY_PATH: '1' } });
-const pythonEnv = { ...env, UV_PYTHON_INSTALL_DIR: `${runtime}/python`, UV_PYTHON: '3.12' };
+const pythonEnv = { ...env, UV_PYTHON_INSTALL_DIR: `${runtime}/python`, UV_PYTHON: '3.12', UV_PYTHON_DOWNLOADS: 'automatic' };
 run(`${runtime}/bin/uv`, ['python', 'install', '3.12'], { env: pythonEnv });
 run(`${runtime}/bin/uv`, ['sync', '--frozen', '--no-dev'], { cwd: 'workers/jev', env: pythonEnv });

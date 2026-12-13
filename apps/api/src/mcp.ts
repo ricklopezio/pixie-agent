@@ -1,3 +1,4 @@
+import { listPersonalTasks, trackBill } from "./personal-tasks.js";
 import { discoverBills } from "./finance.js";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
@@ -79,6 +80,16 @@ function createServer(ctx: OperationsContext, principal: Principal) {
     description: "Discover likely recurring bills from SYNTHETIC demo transactions. No bank is connected. Does not create tasks or pay bills. Merchant verification is required for current amounts and due dates.",
     inputSchema: {}
   }, async () => toolResult(await discoverBills(ctx.transactionsProvider!, principal)));
+  server.registerTool("list_personal_tasks", {
+    description: "Read persistent personal tasks and their GTD lists, status, and evidence. Synthetic demo tasks are labeled.", inputSchema: {}
+  }, async () => toolResult({ tasks: listPersonalTasks(ctx.runs.db, principal) }));
+  if (ctx.transactionsProvider) server.registerTool("track_recurring_bill", {
+    description: "After the user explicitly agrees to track a discovered bill, save a monthly responsibility and one current task in Bills. Does not authorize or execute payment.",
+    inputSchema: { accountId: z.string().min(1), merchant: z.string().min(1), confirmed: z.literal(true) }
+  }, async input => {
+    try { return toolResult(await trackBill(ctx.runs.db, ctx.transactionsProvider!, principal, input)); }
+    catch { return toolError("Bill could not be tracked. Confirm it appears in discovery and the user agreed."); }
+  });
   return server;
 }
 

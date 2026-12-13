@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { initializePersonalTasks, listPersonalTasks, trackBill } from "./personal-tasks.js";
 import type { FastifyInstance } from "fastify";
 import { canAccessAccount, requireRole, type Principal } from "./auth.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -79,6 +81,15 @@ export async function discoverBills(provider: TransactionsProvider, principal: P
 }
 
 export function registerFinanceRoutes(app: FastifyInstance, db: DatabaseSync, provider?: TransactionsProvider) {
+  initializePersonalTasks(db);
+  app.get("/v1/personal/tasks", { preHandler: requireRole(db, "any") }, async req => ({ tasks: listPersonalTasks(db, req.principal) }));
+  app.post("/v1/finance/track", { preHandler: requireRole(db, "any") }, async (req, reply) => {
+    const parsed = z.object({ accountId: z.string().min(1), merchant: z.string().min(1), confirmed: z.literal(true) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Confirm the account and merchant before tracking" });
+    if (!provider) return reply.code(503).send({ error: "Bank discovery is not configured" });
+    try { return await trackBill(db, provider, req.principal, parsed.data); }
+    catch { return reply.code(400).send({ error: "Bill is unavailable or could not be tracked" }); }
+  });
   app.get("/v1/finance/discovery", { preHandler: requireRole(db, "any") }, async (req, reply) => {
     if (!provider) return reply.code(503).send({ error: "Bank discovery is not configured" });
     try { return await discoverBills(provider, req.principal); }

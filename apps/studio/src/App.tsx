@@ -25,6 +25,7 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const [token, setTokenState] = useState(getToken());
   const [me, setMe] = useState<{ tenantId: string; name: string; role: string; publicApiUrl: string } | null>(null);
+  const [keyLogin, setKeyLogin] = useState(!hostedAuth);
   const [authError, setAuthError] = useState<string | null>(null);
   const [automations, setAutomations] = useState<Automation[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -62,22 +63,23 @@ export function App() {
       <div className="main" style={{ maxWidth: 520, margin: "60px auto" }}>
         <div className="panel">
           <h2>Pixie Studio</h2>
-          <p className="muted">{hostedAuth ? "Sign in with your Pixie Supabase account." : "Sign in with your local owner, operator, or developer API key."}</p>
+          <p className="muted">{!keyLogin ? "Sign in with your Pixie Supabase account." : "Sign in with your local owner, operator, or developer API key."}</p>
           <form
             className="row"
             onSubmit={async (e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
               try {
-                if(hostedAuth) await signIn(String(form.get("email")), String(form.get("password")));
+                if(!keyLogin) await signIn(String(form.get("email")), String(form.get("password")));
                 else setToken(String(form.get("token") ?? ""));
                 setTokenState(getToken());
               } catch { setAuthError("Sign-in failed. Check your credentials."); }
             }}
           >
-            {hostedAuth ? <><input name="email" type="email" placeholder="Email" required /><input name="password" type="password" placeholder="Password" required /></> : <input name="token" type="password" placeholder="developer API key" defaultValue={token} style={{ flex: 1 }} />}
+            {!keyLogin ? <><input name="email" type="email" placeholder="Email" required /><input name="password" type="password" placeholder="Password" required /></> : <input name="token" type="password" placeholder="developer API key" defaultValue={token} style={{ flex: 1 }} />}
             <button type="submit">Sign in</button>
           </form>
+          {hostedAuth && <button onClick={() => { setKeyLogin(!keyLogin); setAuthError(null); }}>{keyLogin ? "Use Supabase account" : "Use installation access key"}</button>}
           {authError && <p className="error">{authError}</p>}
         </div>
       </div>
