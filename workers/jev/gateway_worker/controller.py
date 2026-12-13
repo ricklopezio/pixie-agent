@@ -209,6 +209,8 @@ class Controller:
         postcondition = self.conditions_for(checkpoint, "postcondition")
         failing = first_failing(precondition, page)
         if failing is not None:
+            if self.definition.get("id", "").startswith("pge-sandbox-payment-"):
+                self.snapshot(cp_id, "failed")
             self.emit(
                 {"type": "checkpoint", "id": cp_id, "status": "failed", "reason": f"precondition not met: {failing}"}
             )

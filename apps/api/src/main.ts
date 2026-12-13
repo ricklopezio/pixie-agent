@@ -1,3 +1,5 @@
+import { BoardWork } from "./board-work.js";
+import { OpenAIRepair } from "./pge-repair.js";
 import { PgeDemo } from "./pge-demo.js";
 import { NotteBrowser } from "./partner-browser.js";
 import { SmolClient, SmolWorker } from "./smol-worker.js";
@@ -140,10 +142,11 @@ const postgresWorker = executionStore ? new PostgresWorker({
 let executionService: ReturnType<typeof startPostgresService> | undefined = undefined;
 let stopping = false;
 const pgeTracing = new PartnerTracing(env.TRACEROOT_API_KEY);
+const boardWork = env.PIXIE_BOARD_ENABLED === "1" && env.VERCEL_TEAM_ID ? new BoardWork({db, team: env.VERCEL_TEAM_ID, channel: env.PIXIE_BOARD_CHANNEL ?? "pixie-personal-demo", baseUrl: publicBaseUrl}) : undefined;
 const pgeDemo = new PgeDemo({ db, baseUrl: publicBaseUrl, evidenceRoot: resolve(dataDir, "partner-evidence"),
   browser: env.NOTTE_API_KEY ? new NotteBrowser(env.NOTTE_API_KEY) : undefined,
   worker: env.SMOL_CLOUD_TOKEN ? new SmolWorker(new SmolClient(env.SMOL_CLOUD_TOKEN), resolve(root, "workers/jev")) : undefined,
-  tracing: pgeTracing });
+  tracing: pgeTracing, boardWork, repairPlanner: env.OPENAI_API_KEY ? new OpenAIRepair(env.OPENAI_API_KEY, env.PIXIE_REPAIR_MODEL ?? "gpt-5.4-mini") : undefined });
 const { app, shutdown } = buildApp({
   pgeDemo,
   readiness: async () => {

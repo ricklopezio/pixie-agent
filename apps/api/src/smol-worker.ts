@@ -1,3 +1,4 @@
+import { isSandboxPaymentDefinition } from "./pge-payment-definition.js";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FinishedEvent, WorkerCommand, WorkerEvent, WorkerRunner } from "./worker.js";
@@ -32,7 +33,7 @@ export class SmolWorker implements WorkerRunner {
       let id: string | undefined;
       let result: FinishedEvent | undefined;
       try {
-        if (!cdpUrl || command.engine !== "scripted" || command.definition.effect !== "read" || Object.keys(command.secrets).length) throw new Error("Unsupported remote command");
+        if (!cdpUrl || command.engine !== "scripted" || (command.definition.effect !== "read" && !isSandboxPaymentDefinition(command.definition)) || Object.keys(command.secrets).length) throw new Error("Unsupported remote command");
         const machine = await this.client.request("/machines", "POST", { name: `pixie-${command.runId}`, source: { type: "image", reference: "python:3.12-bookworm" },
           resources: { cpus: 1, memoryMb: 1024 }, network: { mode: "open" }, ephemeral: true,
           ttlSeconds: 600, autoStopSeconds: 60, labels: { app: "pixie-personal", workflow: "pge-read-only" } }, abort.signal) as { id: string };

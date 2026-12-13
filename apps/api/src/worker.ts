@@ -34,7 +34,7 @@ export interface FinishedEvent {
 export type WorkerEvent =
   | { type: "started"; runId: string; engine: string }
   | { type: "checkpoint"; id: string; status: "started" | "passed" | "failed"; reason?: string; actions?: number; elapsedMs?: number }
-  | { type: "observation"; url: string; actionCount: number; fingerprint: string | null; elapsedMs: number }
+  | { type: "observation"; url: string; actionCount: number; availableActions?: { kind?: string; label?: string }[]; fingerprint: string | null; elapsedMs: number }
   | {
       type: "model_call";
       checkpointId: string;

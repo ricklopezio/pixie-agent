@@ -1,0 +1,16 @@
+import './load-env.mjs';
+import { appendFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(new URL('../apps/api/package.json', import.meta.url));
+const { board } = await import(require.resolve('@vercel/board'));
+const team = process.env.VERCEL_TEAM_ID;
+const channel = process.env.PIXIE_BOARD_CHANNEL || 'pixie-personal-demo';
+if (!team) throw new Error('Set VERCEL_TEAM_ID before creating a private channel');
+if (!/^[a-z0-9][a-z0-9-]{2,63}$/.test(channel)) throw new Error('Use a dedicated channel name with letters, numbers and hyphens');
+const handle = board({team});
+const channels = await handle.channels({prefix: channel});
+if (channels.channels.some(item => item.path === channel)) throw new Error('Channel exists. No grants were changed. Verify its privacy or choose a fresh dedicated channel before enabling Pixie.');
+const result = await handle.createChannel(channel, {private: true});
+if (!result.created || !result.grants?.length) throw new Error('Private channel creation was not confirmed');
+appendFileSync(new URL('../.env', import.meta.url), `\nPIXIE_BOARD_CHANNEL=${channel}\nPIXIE_BOARD_ENABLED=1\n`);
+console.log(JSON.stringify({channel, private: true, created: true, agentProfile: 'pixie'}));

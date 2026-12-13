@@ -18,7 +18,11 @@
     "worker:lint": "cd workers/jev && uv run ruff check .",
     "pixie": "node apps/cli/bin/pixie.js",
     "demo:hn": "node scripts/demo-hn.mjs",
-    "db:migrate": "node scripts/migrate-postgres.mjs"
+    "db:migrate": "node scripts/migrate-postgres.mjs",
+    "demo:setup": "node scripts/setup-local.mjs",
+    "demo:local": "node scripts/dev-local.mjs",
+    "demo:payment": "node scripts/smoke-pge-payment.mjs",
+    "demo:board:setup": "node scripts/setup-board.mjs"
   },
   "dependencies": {
     "dotenv": "^18.0.9",
@@ -38,7 +42,7 @@
   },
   "description": "Customer-owned workflows for agents",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "workspaces": [
     "packages/*",

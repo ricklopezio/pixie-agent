@@ -1,3 +1,5 @@
+import { PixieWork } from "./PixieWork";
+import { PgePayment } from "./PgePayment";
 import { PgeDemo } from "./PgeDemo";
 import { PersonalFiles } from "./PersonalFiles";
 import { BillDiscovery } from "./BillDiscovery";
@@ -117,7 +119,7 @@ export function App() {
         </div>
       </aside>
       <main className="main"><div className="workspace-bar"><span>WORKSPACE / {route.page === "run" ? "RUN INSPECTOR" : route.page === "automation" ? "AUTOMATION" : "OVERVIEW"}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
-        {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <><BillDiscovery /><PgeDemo /><PersonalFiles /><Home automations={automations} accounts={accounts} refresh={refresh} />{me.role === "owner" && <AccessKeys />}</>)}
+        {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <><PixieWork /><BillDiscovery /><PgeDemo /><PgePayment /><PersonalFiles /><Home automations={automations} accounts={accounts} refresh={refresh} />{me.role === "owner" && <AccessKeys />}</>)}
         {route.page === "automation" && me.role === "operator" && <p>Open Operations to inspect runs. Workflow authoring requires developer access.</p>}
         {route.page === "automation" && me.role !== "operator" && <AutomationPage id={route.id} tab={route.tab} accounts={accounts} publicApiUrl={me.publicApiUrl} onChanged={refresh} />}
         {route.page === "run" && <RunInspector runId={route.runId} />}
