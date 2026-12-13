@@ -121,7 +121,7 @@ export class PgeDemo {
     finally {
       try { await lease?.stop(); } catch { state = "needs_review"; result = { error: "Browser cleanup could not be confirmed", paymentInitiated: false }; }
       trace?.update({ attributes: { "pixie.accepted": state === "completed", "pixie.synthetic": true } }); trace?.end();
-      try { await this.options.tracing.flush(); } catch { state = "needs_review"; result = { error: "Trace export could not be confirmed", paymentInitiated: false }; }
+      try { await this.options.tracing.flush(); this.event(id, { type: "trace_export", accepted: true }); } catch { state = "needs_review"; this.event(id, { type: "trace_export", accepted: false }); result = { ...(result as Record<string, unknown>), error: "Trace export could not be confirmed", paymentInitiated: false }; }
       this.options.db.prepare("UPDATE pge_partner_runs SET state=?,result=? WHERE id=?").run(state, JSON.stringify(result), id);
       this.active.delete(id);
     }
