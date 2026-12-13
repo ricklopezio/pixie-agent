@@ -43,7 +43,7 @@ export function navigate(path: string) {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const [token, setTokenState] = useState(getToken());
-  const [me, setMe] = useState<{ tenantId: string; name: string; role: string; publicApiUrl: string } | null>(null);
+  const [me, setMe] = useState<{ tenantId: string; name: string; workspaceName?: string; role: string; publicApiUrl: string } | null>(null);
   const [keyLogin, setKeyLogin] = useState(!hostedAuth);
   const [authError, setAuthError] = useState<string | null>(null);
   const [automations, setAutomations] = useState<Automation[]>([]);
@@ -59,7 +59,7 @@ export function App() {
     if (!getToken()) return;
     try {
       const [who, list, accts] = await Promise.all([
-        api<{ tenantId: string; name: string; role: string; publicApiUrl: string }>("GET", "/studio/me"),
+        api<{ tenantId: string; name: string; workspaceName?: string; role: string; publicApiUrl: string }>("GET", "/studio/me"),
         api<Automation[]>("GET", "/studio/automations"),
         api<Account[]>("GET", "/studio/accounts")
       ]);
@@ -110,7 +110,7 @@ export function App() {
       <aside className="sidebar">
         <h1 className="brand"><span aria-hidden="true">✦</span> pixie <small>STUDIO</small></h1>
         <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
-          {me.name} · {me.tenantId}
+          {me.role.charAt(0).toUpperCase() + me.role.slice(1)} · {me.workspaceName ?? me.name}
         </div>
         <p className="sidebar-section">YOUR WORKSPACE</p>
         {(me.role === "operator" ? [["/", "Operations"]] : [["/today", "Today"], ["/inbox", "Inbox"], ["/todos", "To-dos"], ["/drive", "Drive"], ["/agents", "Agents"]]).map(([path, label]) => <a href={`#${path}`} key={path} className={`item ${(route.page === "home" && (route.view ?? "today") === path?.slice(1)) || (route.page === "connect-map" && path === "/agents") ? "active" : ""}`}>{label}</a>)}

@@ -607,3 +607,9 @@ tr.selected td { background:#edf5e4; }
 .motion-paused .connect-node { animation:none!important; transform:none!important; opacity:1; }
 .motion-paused .connect-hub-core,.motion-paused .pixie-dust-field>span,.motion-paused .pixie-dust-halo,.motion-paused .connect-node.has-recorded-calls .connect-observed-dot { animation-play-state:paused!important; }
 .motion-paused .pixie-edge-particle { display:none; }
+
+.connect-agent-logo { width:24px; height:24px; object-fit:contain; flex-shrink:0; }
+.connect-node:not(.hub) { padding-bottom:34px; }
+.connect-node-count { background:#111; color:#fff; font-size:13px; font-weight:600; line-height:1.2; padding:4px 8px; border-radius:6px; bottom:8px; }
+
+.connect-map-canvas { height:640px; }

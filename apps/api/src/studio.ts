@@ -149,6 +149,7 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
     studio.get("/studio/me", async (req) => ({
       tenantId: req.principal.tenantId,
       name: req.principal.name,
+      workspaceName: (db.prepare("SELECT name FROM tenants WHERE id=?").get(req.principal.tenantId) as {name:string}|undefined)?.name,
       role: req.principal.role,
       publicApiUrl: ctx.publicBaseUrl
     }));
