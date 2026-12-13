@@ -4,6 +4,27 @@ This guide starts a new checkout without access to the original developer's mach
 
 ## 1. Install and initialize
 
+### Unified personal-agent demo
+
+Studio now starts with Today, Inbox, Bills, Completed, Files, Skills, and Connections. The task inspector keeps owner approval, funding choice, receipt, structured decision evidence, and Board coordination together. MCP `get_personal_workspace` reads those same persistent items. Explicitly link a bank-discovered responsibility to its provider account; they are different account identities.
+
+For the real partner path set `PIXIE_PARTNER_ENGINE=live` and `PIXIE_REPAIR_PROVIDER=factory`. The first setting enables bounded Jev decisions for read-only reviews in smol; payment writes remain constrained. Factory requires the official `droid` CLI installed and signed in on the runtime host (`PIXIE_FACTORY_EXECUTABLE` may specify its absolute path). It runs in an isolated temporary working directory with only a read tool, receives sanitized synthetic labels, and returns a strictly validated data patch. Artifacts stay under the private data directory. No server/provider credentials are included in its prompt or inherited environment other than Factory's own optional credential.
+
+1. In Inbox connect a **Plaid Sandbox** test bank. The real Plaid Link UI handles connection; its terms/consent are the owner's action. Explicit demo seeding creates synthetic recurring transactions through Plaid's Sandbox API. Jev suggests a list; the owner consents before tracking.
+2. Select the PG&E responsibility in Bills and explicitly choose its provider account. The secure connection page accepts only the displayed synthetic credentials. It opens a real Notte viewer for synthetic MFA, independently verifies login, and saves the browser profile. Real PG&E credentials are deliberately rejected in this phase. See [handoff details](docs/notte-login-handoff.md).
+3. Review the simulated bill with Jev, Notte and smol. Prepare a payment and choose one server-listed saved synthetic method. The Business and Personal demo cards each have an illustrative $1.50 fee; this is fixture data, not a statement of actual PG&E fees. Approval binds the bill amount, total including fee, funding and date. Limits cover the total.
+4. Execute normally, or deliberately choose **Test changed-button regression** on an approved, unexecuted proposal. This tests the old label without resetting the stored skill or ledger. Inspect the safe failure, ask Factory to propose its label patch, and inspect the independently evaluated rerun and receipt.
+5. Ask another connected assistant for the same work item/result. Enable monthly tracking if desired; Pixie's durable recurrence creates next-action tasks only and does not approve future payments. smol executes jobs; it is not the scheduler.
+
+Acceptance commands (live provider usage; simulator payments only):
+
+```sh
+node scripts/smoke-plaid-link.mjs
+node scripts/smoke-factory-payment.mjs
+```
+
+The Sandbox smoke uses Plaid's official test-token API to exercise backend exchange without accepting Link terms for the owner. Browser Link launch and backend smoke are distinct checks. Preserve reports in `.pixie/checks/`; never publish credentials or signed viewer links.
+
 Use Node.js 24 or newer (Board requires at least 22.18), npm, Python 3.12, uv, and Git. Docker is not required for this demo. smol provides the remote VM; Notte provides its browser. Local Chrome is only needed for the inherited local-browser workflows.
 
 ```sh
@@ -32,8 +53,17 @@ Add these server-only settings to `.env`:
 | `OPENAI_API_KEY` | Constrained repair proposal |
 | `PIXIE_REPAIR_MODEL` | Tested default: gpt-5.4-mini |
 
-No model key is sent to smol. The remote worker follows a reviewed action plan. The repair model runs on the server and receives only bounded synthetic action labels and a failure description, with response storage disabled.
+No model key is sent to smol by default. The remote worker follows a reviewed action plan. The repair model runs on the server and receives only bounded synthetic action labels and a failure description, with response storage disabled.
 
+### Optional: live Jev decisions for read-only bill reviews
+
+Set `PIXIE_PARTNER_ENGINE=live` (default `scripted`) to let the Jev TypeSafe model choose the browser action in synthetic bill reviews. It uses the existing `TYPESAFE_API_KEY`, or `JEV_API_KEY` as an alias. The server refuses to start in live mode without that key, and rejects any other value of the setting.
+
+- Only reviews use live decisions. Simulated payments, the v1 to v2 repair, and the rerun stay scripted under the unchanged approval, cap, and duplicate checks.
+- A live review starts at `/demo/pge/<scenario>/start`, one link away from the bill. The model must choose the “View synthetic bill” link (one click, one action, at most one model decision), then the unchanged bill checkpoint, extraction, and verification run. If the model chooses anything else, the run is blocked and goes to review. A live review that reports no model call or no action is never marked complete.
+- Before creating a VM, the smol worker accepts a live command only for that exact reviewed read definition, with no account secrets, inputs, or scripted steps. It refuses writes, edited definitions, and commands sent without a key.
+- Only `TYPESAFE_API_KEY` goes into the VM's process environment. It never goes into the uploaded job JSON, run events, or logs, and worker output is redacted before parsing. No other server credential is forwarded. The worker uses its default model; there is no model override setting.
+- `GET /v1/personal/pge/integrations` and the `pge_partner_status` MCP tool report `engine` and `decisions` (review/payment engines, provider, model, whether the key is configured, and which secret names are sent to the VM).
 Notte cannot navigate to your laptop's loopback address. Start an authenticated ngrok agent against port 4180, using a domain you own:
 
 ```sh
@@ -84,6 +114,13 @@ PIXIE_SMOKE_URL=https://YOUR-DOMAIN node scripts/smoke-pge-payment.mjs
 PIXIE_SMOKE_URL=https://YOUR-DOMAIN node scripts/smoke-pge-payment.mjs --verify-existing
 ```
 
+Live Jev review acceptance (with `PIXIE_PARTNER_ENGINE=live` and the key in `.env`, after restarting the server):
+
+```sh
+PIXIE_SMOKE_URL=https://YOUR-DOMAIN node scripts/smoke-pge-partners.mjs
+```
+
+First confirm the status reports `"engine": "live"` and `decisions.keyConfigured: true`. The smoke script runs four synthetic reviews but does not yet check the engine. For each run ID it prints, read `GET /v1/personal/pge/runs/<id>` and confirm that the `smol.execute` stage has `engine: "live"`, there is at least one `model_call` event for checkpoint `open-bill`, and there is one `action` event for “View synthetic bill”. Also confirm that completed results show `decisionEngine: "live"` and that the incomplete scenario still ends in `needs_review`. Offline tests do not prove this path. Only this live run does.
 This test creates a synthetic account, makes real provider calls, grants explicit test-owner approval, and posts a simulated receipt. It expects fresh skill v1 and writes private reports under `.pixie/checks/`.
 
 ## 5. Vercel Board

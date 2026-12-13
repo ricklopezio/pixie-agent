@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { api, apiUrl, getToken } from "./api";
 
 type Status = { notte: boolean; smol: boolean; traceroot: boolean };
-type Run = { id: string; state: string; scenario?: string; events?: { type: string; name?: string; accepted?: boolean; ref?: string; label?: string }[]; trace_id?: string; result?: { facts?: Record<string, string>; nextAction?: string; error?: string } };
-export function PgeDemo() {
+type Run = { id: string; account_id?: string; state: string; scenario?: string; events?: { type: string; name?: string; accepted?: boolean; ref?: string; label?: string }[]; trace_id?: string; result?: { facts?: Record<string, string>; nextAction?: string; error?: string } };
+export function PgeDemo({accountId: selectedAccountId, onChanged, onReviewed}: {accountId?: string; onChanged?: () => void; onReviewed?: (run: {id: string; accountId: string; scenario?: string}) => void} = {}) {
   const [history, setHistory] = useState<Run[]>([]);
   const [image, setImage] = useState("");
   const [status, setStatus] = useState<Status>();
@@ -12,11 +12,12 @@ export function PgeDemo() {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [accounts, setAccounts] = useState<{id: string; name: string}[]>([]);
-  const [accountId, setAccountId] = useState("");
+  const [accountId, setAccountId] = useState(selectedAccountId ?? "");
+  useEffect(() => { if (selectedAccountId) setAccountId(selectedAccountId); }, [selectedAccountId]);
   useEffect(() => {
-    void api<{ runs: Run[] }>("GET", "/v1/personal/pge/runs").then(data => { setHistory(data.runs); setRun(data.runs[0]); }).catch(() => undefined);
+    void api<{ runs: Run[] }>("GET", "/v1/personal/pge/runs").then(data => { setHistory(data.runs); setRun(data.runs.find(row => !selectedAccountId || row.account_id === selectedAccountId)); }).catch(() => undefined);
     void api<Status>("GET", "/v1/personal/pge/integrations").then(setStatus).catch(() => setError("Could not read partner status."));
-    void api<typeof accounts>("GET", "/studio/accounts").then(rows => { setAccounts(rows); setAccountId(rows[0]?.id ?? ""); }).catch(() => undefined);
+    void api<typeof accounts>("GET", "/studio/accounts").then(rows => { setAccounts(rows); setAccountId(selectedAccountId ?? rows[0]?.id ?? ""); }).catch(() => undefined);
   }, []);
   useEffect(() => {
     if (!run || run.state !== "running") return;
@@ -26,6 +27,8 @@ export function PgeDemo() {
   useEffect(() => { return () => { if (image) URL.revokeObjectURL(image); }; }, [image]);
   useEffect(() => {
     if (!run || run.state === "running") return;
+    onChanged?.();
+    if (run.state === "completed" && run.account_id) onReviewed?.({id: run.id, accountId: run.account_id, scenario: run.scenario});
     void api<{ runs: Run[] }>("GET", "/v1/personal/pge/runs").then(data => setHistory(data.runs)).catch(() => undefined);
   }, [run?.id, run?.state]);
   async function showEvidence(ref: string) {

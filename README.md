@@ -8,6 +8,8 @@ The current demo discovers a synthetic recurring PG&E bill, reviews it in a real
 
 **No real bank account or PG&E account is connected by this demo. No real payment network is called.** Remote browser, VM, model, and tracing providers are real services and can incur usage charges.
 
+The unified workspace adds real Plaid Sandbox Link onboarding and Jev list classification, a protected Notte login/MFA handoff against the synthetic provider, saved synthetic funding choices with fee-inclusive approval, and Factory Droid as an optional constrained repair worker. Set `PIXIE_PARTNER_ENGINE=live` and `PIXIE_REPAIR_PROVIDER=factory` for that path. Structured decisions, evaluations, screenshots and receipts remain inspectable. Monthly tracking schedules the next review task; it never grants recurring payment authority. See the [end-to-end developer walkthrough](DEVELOPER-GUIDE.md#unified-personal-agent-demo).
+
 ## Start locally
 
 Requires Node.js 24+, npm, Python 3.12, [uv](https://docs.astral.sh/uv/), and Git. The dashboard and offline tests need no provider keys.
@@ -23,7 +25,7 @@ npm run demo:local
 
 Open **http://127.0.0.1:4180**. Sign in using `GATEWAY_OWNER_TOKEN` from your private `.env`. The setup command generates distinct installation keys without printing them. It preserves existing provider credentials.
 
-For the complete remote-browser demo, add `NOTTE_API_KEY`, `SMOL_CLOUD_TOKEN`, `TRACEROOT_API_KEY`, and `OPENAI_API_KEY` to `.env`, expose port 4180 through an HTTPS tunnel, and set `PIXIE_LOCAL_PUBLIC_URL` to that origin before restarting. See [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md).
+For the complete remote-browser demo, add `NOTTE_API_KEY`, `SMOL_CLOUD_TOKEN`, `TRACEROOT_API_KEY`, and `OPENAI_API_KEY` to `.env`, expose port 4180 through an HTTPS tunnel, and set `PIXIE_LOCAL_PUBLIC_URL` to that origin before restarting. See [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md). Optionally, set `PIXIE_PARTNER_ENGINE=live` with the existing `TYPESAFE_API_KEY`/`JEV_API_KEY` so the Jev model makes browser decisions in read-only bill reviews. Payments remain scripted.
 
 ## Connect Codex
 

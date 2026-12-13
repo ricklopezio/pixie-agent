@@ -20,7 +20,7 @@ export class PlaidSandboxProvider implements TransactionsProvider {
       const data = await response.json() as { total_transactions: number; transactions: { transaction_id: string; account_id: string; merchant_name: string | null; name: string; date: string; amount: number; iso_currency_code: string | null; pending: boolean }[] };
       total = data.total_transactions;
       if (total > 5000) throw new Error("Sandbox transaction limit exceeded");
-      rows.push(...data.transactions.map(row => ({ id: row.transaction_id, accountId: row.account_id, merchant: row.merchant_name || row.name,
+      rows.push(...data.transactions.map(row => ({ id: row.transaction_id, accountId: row.account_id, merchant: /^(?:PG&E|Pacific Gas and Electric(?: Company)?)$/i.test((row.merchant_name || row.name).trim()) ? "PG&E" : row.merchant_name || row.name,
         date: row.date, amount: row.amount, currency: row.iso_currency_code ?? "USD", pending: row.pending })));
       if (!data.transactions.length) break;
     }

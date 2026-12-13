@@ -41,7 +41,7 @@ npm run build
 npm run demo:local
 ```
 
-Use private `.env` settings for live provider access. Never print them, put them in prompts/Board posts, commit them, or expose them via `VITE_` variables. A credential check should report status only. Do not forward Render, Supabase admin, OpenAI, Plaid or Board credentials into the worker VM. Only the scoped browser connection and reviewed job are required there.
+Use private `.env` settings for live provider access. Never print them, put them in prompts/Board posts, commit them, or expose them via `VITE_` variables. A credential check should report status only. Do not forward Render, Supabase admin, OpenAI, Plaid or Board credentials into the worker VM. Only the scoped browser connection and reviewed job are required there. The single exception is opt-in `PIXIE_PARTNER_ENGINE=live`, which places `TYPESAFE_API_KEY` in the VM environment for the exact read-only bill review. Payments stay scripted.
 
 Connect through `scripts/mcp-local-bridge.mjs`; see the developer guide. For model-driven interaction, ask the owner to approve through the returned Studio link. “Confirmed” tool input does not replace the stored owner approval.
 

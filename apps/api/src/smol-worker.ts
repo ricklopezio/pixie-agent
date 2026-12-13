@@ -1,4 +1,5 @@
 import { isSandboxPaymentDefinition } from "./pge-payment-definition.js";
+import { isPgeLiveReviewDefinition } from "./pge-demo.js";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FinishedEvent, WorkerCommand, WorkerEvent, WorkerRunner } from "./worker.js";
@@ -22,9 +23,23 @@ export class SmolClient {
   }
 }
 
-/** Upload only the reviewed worker, not the repository or server environment. Every VM has a hard TTL. */
+/**
+ * Upload only the reviewed worker, not the repository or server environment. Every VM has a hard TTL.
+ * With a decision key, the exact live bill-review definition may run with that one key; writes stay scripted.
+ */
 export class SmolWorker implements WorkerRunner {
-  constructor(private readonly client: SmolClient, private readonly workerDir: string) {}
+  readonly #typesafeApiKey: string | undefined;
+  constructor(private readonly client: SmolClient, private readonly workerDir: string, options: { typesafeApiKey?: string } = {}) {
+    this.#typesafeApiKey = options.typesafeApiKey || undefined;
+  }
+  get liveDecisions() { return Boolean(this.#typesafeApiKey); }
+  #accepts(command: WorkerCommand, cdpUrl: string | undefined): cdpUrl is string {
+    if (!cdpUrl || Object.keys(command.secrets).length) return false;
+    if (command.engine === "scripted") return command.definition.effect === "read" || isSandboxPaymentDefinition(command.definition);
+    if (command.engine === "live") return this.liveDecisions && !command.script?.length && !Object.keys(command.input).length
+      && command.definition.effect === "read" && !isSandboxPaymentDefinition(command.definition) && isPgeLiveReviewDefinition(command.definition);
+    return false;
+  }
   start(command: WorkerCommand, onEvent: (event: WorkerEvent) => void, cdpUrl?: string) {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 300_000);
@@ -33,7 +48,8 @@ export class SmolWorker implements WorkerRunner {
       let id: string | undefined;
       let result: FinishedEvent | undefined;
       try {
-        if (!cdpUrl || command.engine !== "scripted" || (command.definition.effect !== "read" && !isSandboxPaymentDefinition(command.definition)) || Object.keys(command.secrets).length) throw new Error("Unsupported remote command");
+        if (!this.#accepts(command, cdpUrl)) throw new Error("Unsupported remote command");
+        const live = command.engine === "live";
         const machine = await this.client.request("/machines", "POST", { name: `pixie-${command.runId}`, source: { type: "image", reference: "python:3.12-bookworm" },
           resources: { cpus: 1, memoryMb: 1024 }, network: { mode: "open" }, ephemeral: true,
           ttlSeconds: 600, autoStopSeconds: 60, labels: { app: "pixie-personal", workflow: "pge-read-only" } }, abort.signal) as { id: string };
@@ -49,12 +65,13 @@ export class SmolWorker implements WorkerRunner {
         await this.client.file(id, "workspace/run.py", Buffer.from("import json,sys,threading\nfrom gateway_worker.main import run_command,emit_to\ncommand=json.load(open('/workspace/command.json'))\nrun_command(command,emit_to(sys.stdout),threading.Event())\n"), abort.signal);
         const exec = await this.client.request(`/machines/${id}/exec`, "POST", {
           command: ["sh", "-lc", "python -m pip install --quiet uv && uv sync --frozen --no-dev && uv run --frozen --no-dev python /workspace/run.py"],
-          cwd: "/workspace/worker", env: { BU_CDP_URL: cdpUrl, BU_CDP_WS: /^wss?:/.test(cdpUrl) ? cdpUrl : "", BH_TELEMETRY: "0", BH_TAB_MARKER: "0", BH_UPDATE_CHECK: "0" }, timeoutSeconds: 240
+          cwd: "/workspace/worker", env: { BU_CDP_URL: cdpUrl, BU_CDP_WS: /^wss?:/.test(cdpUrl) ? cdpUrl : "", BH_TELEMETRY: "0", BH_TAB_MARKER: "0", BH_UPDATE_CHECK: "0", ...(live ? { TYPESAFE_API_KEY: this.#typesafeApiKey! } : {}) }, timeoutSeconds: 240
         }, abort.signal) as { exitCode: number; stdout: string };
         if (exec.exitCode !== 0) throw new Error("Remote worker failed");
         if (exec.stdout.length > 2_000_000) throw new Error("Worker output too large");
+        const stdout = live ? exec.stdout.split(this.#typesafeApiKey!).join("[redacted]") : exec.stdout;
         await mkdir(command.evidenceDir, { recursive: true });
-        for (const line of exec.stdout.split("\n").filter(Boolean)) {
+        for (const line of stdout.split("\n").filter(Boolean)) {
           let event: WorkerEvent;
           try { event = JSON.parse(line) as WorkerEvent; } catch { continue; }
           if (event.type === "screenshot") {

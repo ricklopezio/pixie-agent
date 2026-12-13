@@ -1,5 +1,9 @@
 import { BoardWork } from "./board-work.js";
 import { OpenAIRepair } from "./pge-repair.js";
+import { FactoryRepair } from "./factory-repair.js";
+import { NotteHandoff } from "./notte-handoff.js";
+import { PlaidSandboxLink } from "./plaid-link.js";
+import { JevTaskClassifier } from "./jev-classifier.js";
 import { PgeDemo } from "./pge-demo.js";
 import { NotteBrowser } from "./partner-browser.js";
 import { SmolClient, SmolWorker } from "./smol-worker.js";
@@ -89,6 +93,13 @@ if (engine === "live" && !env.TYPESAFE_API_KEY) {
   process.exit(2);
 }
 
+const partnerEngine = env.PIXIE_PARTNER_ENGINE ?? "scripted";
+if (partnerEngine !== "scripted" && partnerEngine !== "live") throw new Error("PIXIE_PARTNER_ENGINE must be 'scripted' or 'live'");
+if (partnerEngine === "live" && !env.TYPESAFE_API_KEY) {
+  console.error("PIXIE_PARTNER_ENGINE=live requires TYPESAFE_API_KEY (or JEV_API_KEY) in the environment. Unset it for scripted partner reviews.");
+  process.exit(2);
+}
+
 const runner = new SubprocessRunner({ workerDir: resolve(root, "workers/jev"), cdpUrl: (accountId) => browsers.cdpUrlFor(accountId) });
 const scriptRunner = new ScriptRunner((accountId) => browsers.cdpUrlFor(accountId));
 const selectEngine: RunManagerOptions["selectEngine"] = (definition, input) =>
@@ -145,9 +156,17 @@ const pgeTracing = new PartnerTracing(env.TRACEROOT_API_KEY);
 const boardWork = env.PIXIE_BOARD_ENABLED === "1" && env.VERCEL_TEAM_ID ? new BoardWork({db, team: env.VERCEL_TEAM_ID, channel: env.PIXIE_BOARD_CHANNEL ?? "pixie-personal-demo", baseUrl: publicBaseUrl}) : undefined;
 const pgeDemo = new PgeDemo({ db, baseUrl: publicBaseUrl, evidenceRoot: resolve(dataDir, "partner-evidence"),
   browser: env.NOTTE_API_KEY ? new NotteBrowser(env.NOTTE_API_KEY) : undefined,
-  worker: env.SMOL_CLOUD_TOKEN ? new SmolWorker(new SmolClient(env.SMOL_CLOUD_TOKEN), resolve(root, "workers/jev")) : undefined,
-  tracing: pgeTracing, boardWork, repairPlanner: env.OPENAI_API_KEY ? new OpenAIRepair(env.OPENAI_API_KEY, env.PIXIE_REPAIR_MODEL ?? "gpt-5.4-mini") : undefined });
+  worker: env.SMOL_CLOUD_TOKEN ? new SmolWorker(new SmolClient(env.SMOL_CLOUD_TOKEN), resolve(root, "workers/jev"), partnerEngine === "live" ? { typesafeApiKey: env.TYPESAFE_API_KEY } : {}) : undefined,
+  partnerEngine,
+  tracing: pgeTracing, boardWork, repairPlanner: env.PIXIE_REPAIR_PROVIDER === "factory"
+    ? new FactoryRepair(env.PIXIE_FACTORY_EXECUTABLE ?? "droid", resolve(dataDir, "factory-repairs"))
+    : env.OPENAI_API_KEY ? new OpenAIRepair(env.OPENAI_API_KEY, env.PIXIE_REPAIR_MODEL ?? "gpt-5.4-mini") : undefined });
+const sandboxProvider = env.PLAID_SANDBOX_ACCESS_TOKEN && env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxProvider({clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET,accessToken:env.PLAID_SANDBOX_ACCESS_TOKEN}) : undefined;
+const plaidLink = env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxLink(db,{clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET},accountSecrets,fetch,sandboxProvider) : undefined;
+if(plaidLink && env.TYPESAFE_API_KEY) plaidLink.classifier = new JevTaskClassifier(env.TYPESAFE_API_KEY);
 const { app, shutdown } = buildApp({
+  notteHandoff:env.NOTTE_API_KEY && env.PIXIE_SECRET_ENCRYPTION_KEY ? new NotteHandoff({db,baseUrl:publicBaseUrl,browser:new NotteBrowser(env.NOTTE_API_KEY),secretEncryptionKey:env.PIXIE_SECRET_ENCRYPTION_KEY}) : undefined,
+  plaidLink,
   pgeDemo,
   readiness: async () => {
     if (stopping) return false;
@@ -159,9 +178,7 @@ const { app, shutdown } = buildApp({
   },
   accountSecrets,
   privateFiles: env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? new PrivateFiles({ url: env.SUPABASE_URL, secret: env.SUPABASE_SECRET_KEY, bucket: env.PIXIE_STORAGE_BUCKET ?? "pixie-personal-private" }) : undefined,
-  transactionsProvider: env.PLAID_PROVIDER === "sandbox" ? new PlaidSandboxProvider({
-    clientId: env.PLAID_CLIENT_ID!, secret: env.PLAID_SANDBOX_SECRET!, accessToken: env.PLAID_SANDBOX_ACCESS_TOKEN!
-  }) : env.PLAID_PROVIDER === "mock" ? new MockPlaidProvider() : undefined,
+  transactionsProvider: env.PLAID_PROVIDER === "sandbox" ? plaidLink : env.PLAID_PROVIDER === "mock" ? new MockPlaidProvider() : undefined,
   db,
   endpointExecution,
   runner,
@@ -196,7 +213,7 @@ if (existsSync(studioDist)) {
   await app.register(fastifyStatic, { root: studioDist, prefix: "/" });
 }
 await app.listen({ port, host: env.GATEWAY_HOST ?? "127.0.0.1" });
-console.log(`gateway api listening on http://127.0.0.1:${port} (engine=${engine}, data=${dataDir})`);
+console.log(`gateway api listening on http://127.0.0.1:${port} (engine=${engine}, partnerEngine=${partnerEngine}, data=${dataDir})`);
 
 executionService = executionStore && postgresWorker
   ? startPostgresService(executionStore, postgresWorker, () => console.error("Postgres execution cycle failed; retrying after idle interval")) : undefined;

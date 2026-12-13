@@ -1,8 +1,5 @@
-import { PixieWork } from "./PixieWork";
-import { PgePayment } from "./PgePayment";
-import { PgeDemo } from "./PgeDemo";
-import { PersonalFiles } from "./PersonalFiles";
-import { BillDiscovery } from "./BillDiscovery";
+import { ConnectionHandoff as SecureConnectionHandoff } from "./ConnectionHandoff";
+import { PersonalWorkspace } from "./PersonalWorkspace";
 import { AccessKeys } from "./AccessKeys";
 import { OperatorHome } from "./OperatorHome";
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -10,10 +7,15 @@ import { hostedAuth, signIn, apiUrl, api, ApiError, getClientToken, getToken, se
 import { AutomationPage } from "./AutomationPage";
 import { RunInspector } from "./RunInspector";
 
-type Route = { page: "home" } | { page: "automation"; id: string; tab?: string } | { page: "run"; runId: string } | { page: "connection"; id: string };
+type Route = { page: "home"; view?: "today" | "inbox" | "bills" | "activity" | "files" } | {page: "skills"} | {page: "settings"} | {page: "connect"; id: string} | { page: "automation"; id: string; tab?: string } | { page: "run"; runId: string } | { page: "connection"; id: string };
 
 function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (["today", "inbox", "bills", "activity", "files"].includes(parts[0] ?? "")) return {page: "home", view: parts[0] as "today" | "inbox" | "bills" | "activity" | "files"};
+  if (parts[0] === "payments") return {page: "home", view: "bills"};
+  if (parts[0] === "skills") return {page: "skills"};
+  if (parts[0] === "connect" && parts[1]) return {page: "connect", id: parts[1]};
+  if (parts[0] === "settings") return {page: "settings"};
   if (parts[0] === "automations" && parts[1]) return { page: "automation", id: parts[1], tab: parts[2] };
   if (parts[0] === "runs" && parts[1]) return { page: "run", runId: parts[1] };
   if (parts[0] === "connections" && parts[1]) return { page: "connection", id: parts[1] };
@@ -96,15 +98,10 @@ export function App() {
         <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
           {me.name} · {me.tenantId}
         </div>
-        <a className={`item ${route.page === "home" ? "active" : ""}`} onClick={() => navigate("/")}>
-          {me.role === "operator" ? "Operations" : "Automations"}
-        </a>
-        <div className="muted" style={{ fontSize: 12, margin: "12px 0 4px" }}>Recent</div>
-        {me.role !== "operator" && automations.map((a) => (
-          <a key={a.id} className={`item ${route.page === "automation" && route.id === a.id ? "active" : ""}`} onClick={() => navigate(`/automations/${a.id}`)}>
-            {a.name} <span className="badge">{a.state}</span>
-          </a>
-        ))}
+        <p className="sidebar-section">YOUR WORKSPACE</p>
+        {(me.role === "operator" ? [["/", "Operations"]] : [["/today", "Today"], ["/inbox", "Inbox"], ["/bills", "Bills"], ["/activity", "Completed"], ["/files", "Files"]]).map(([path, label]) => <a href={`#${path}`} key={path} className={`item ${route.page === "home" && (route.view ?? "today") === path?.slice(1) ? "active" : ""}`}>{label}</a>)}
+        {me.role !== "operator" && <><p className="sidebar-section">YOUR AGENT</p><a href="#/skills" className={`item ${route.page === "skills" || route.page === "automation" ? "active" : ""}`}>Skills & workflows</a><a href="#/settings" className={`item ${route.page === "settings" ? "active" : ""}`}>Connections & access</a></>}
+        <div className="sidebar-promise"><span>✦</span><p>One workspace.<br />Your choice of assistant.</p><small>Pixie keeps the task, approval, and checked result together.</small></div>
         <div style={{ marginTop: 24 }}>
           <button
             className="secondary"
@@ -118,19 +115,23 @@ export function App() {
           </button>
         </div>
       </aside>
-      <main className="main"><div className="workspace-bar"><span>WORKSPACE / {route.page === "run" ? "RUN INSPECTOR" : route.page === "automation" ? "AUTOMATION" : "OVERVIEW"}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
-        {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <><PixieWork /><BillDiscovery /><PgeDemo /><PgePayment /><PersonalFiles /><Home automations={automations} accounts={accounts} refresh={refresh} />{me.role === "owner" && <AccessKeys />}</>)}
+      <main className="main"><div className="workspace-bar"><span>WORKSPACE / {route.page === "run" ? "RUN EVIDENCE" : route.page === "automation" ? "SKILL" : route.page === "home" ? (route.view ?? "today").toUpperCase() : route.page.toUpperCase()}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
+        {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <PersonalWorkspace view={route.view ?? "today"} accounts={accounts} />)}
+        {route.page === "skills" && me.role !== "operator" && <Home automations={automations} accounts={accounts} refresh={refresh} initialView="Automations" />}
+        {route.page === "settings" && me.role !== "operator" && <><Home automations={automations} accounts={accounts} refresh={refresh} initialView="Connections & keys" />{me.role === "owner" && <AccessKeys />}</>}
         {route.page === "automation" && me.role === "operator" && <p>Open Operations to inspect runs. Workflow authoring requires developer access.</p>}
         {route.page === "automation" && me.role !== "operator" && <AutomationPage id={route.id} tab={route.tab} accounts={accounts} publicApiUrl={me.publicApiUrl} onChanged={refresh} />}
         {route.page === "run" && <RunInspector runId={route.runId} />}
+        {route.page === "connect" && <SecureConnectionHandoff id={route.id} />}
         {route.page === "connection" && <ConnectionHandoff id={route.id} />}
       </main>
     </div>
   );
 }
 
-function Home({ automations, accounts, refresh }: { automations: Automation[]; accounts: Account[]; refresh: () => Promise<void> }) {
-  const [workspaceView, setWorkspaceView] = useState("Automations");
+function Home({ automations, accounts, refresh, initialView = "Automations" }: { automations: Automation[]; accounts: Account[]; refresh: () => Promise<void>; initialView?: string }) {
+  const [workspaceView, setWorkspaceView] = useState(initialView);
+  useEffect(() => { setWorkspaceView(initialView); }, [initialView]);
   const [name, setName] = useState("Eligibility overview");
   const [startUrl, setStartUrl] = useState("http://127.0.0.1:4174/demo-portal");
   const [template, setTemplate] = useState<"blank" | "eligibility-overview" | "hn-front-page">("blank");
@@ -160,7 +161,7 @@ function Home({ automations, accounts, refresh }: { automations: Automation[]; a
 
   return (
     <>
-      <div className="page-heading"><p className="eyebrow">FROM BROWSER TO API</p><h1>Your automation workspace.</h1><p className="muted">Build, test, and publish. Every run leaves a trail.</p></div>
+      <div className="page-heading"><p className="eyebrow">YOUR AGENT</p><h1>{initialView === "Connections & keys" ? "Connections & access" : "Skills & workflows"}</h1><p className="muted">Teach reusable operations, inspect decisions, test safeguards, and evaluate every result.</p></div>
       <div className="stat-grid">
         <div><span>Automations</span><strong>{automations.length}</strong></div>
         <div><span>Published</span><strong>{automations.filter(a => a.state === "published").length}</strong></div>

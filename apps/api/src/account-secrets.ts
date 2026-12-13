@@ -9,6 +9,7 @@ export class AccountSecrets {
     if (requireEncryption && !keyHex) throw new Error('Hosted execution requires PIXIE_SECRET_ENCRYPTION_KEY');
     this.key = keyHex ? Buffer.from(keyHex,'hex') : undefined;
   }
+  get encryptionConfigured() { return Boolean(this.key); }
   private assertAccount(tenant: string, account: string) {
     if (!this.db.prepare('SELECT 1 FROM accounts WHERE id=? AND tenant_id=?').get(account,tenant)) throw new Error('account unavailable');
   }
@@ -50,6 +51,20 @@ export class AccountSecrets {
     this.assertAccount(tenant,account);
     const rows = this.db.prepare('SELECT ref,value FROM account_secrets WHERE account_id=?').all(account) as {ref:string;value:string}[];
     return Object.fromEntries(rows.map(row => [row.ref,this.decode(tenant,account,row.ref,row.value)]));
+  }
+  /** Service credentials are deliberately excluded from load(), which feeds browser workers. */
+  storeService(tenant: string, account: string, namespace: string, value: string) {
+    this.assertAccount(tenant, account);
+    if (!this.key) throw new Error('Service secrets require encryption');
+    this.db.exec('CREATE TABLE IF NOT EXISTS service_secrets(tenant_id TEXT NOT NULL,account_id TEXT NOT NULL REFERENCES accounts(id),namespace TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(tenant_id,account_id,namespace))');
+    this.db.prepare('INSERT OR REPLACE INTO service_secrets VALUES (?,?,?,?)').run(tenant, account, namespace, this.encode(tenant, account, `service:${namespace}`, value));
+  }
+  loadService(tenant: string, account: string, namespace: string): string | undefined {
+    this.assertAccount(tenant, account);
+    if (!this.key) throw new Error('Service secrets require encryption');
+    this.db.exec('CREATE TABLE IF NOT EXISTS service_secrets(tenant_id TEXT NOT NULL,account_id TEXT NOT NULL REFERENCES accounts(id),namespace TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(tenant_id,account_id,namespace))');
+    const row = this.db.prepare('SELECT value FROM service_secrets WHERE tenant_id=? AND account_id=? AND namespace=?').get(tenant, account, namespace) as { value: string } | undefined;
+    return row ? this.decode(tenant, account, `service:${namespace}`, row.value) : undefined;
   }
   /** Explicit offline migration; caller stops runtime and backs up the database. */
   encryptLegacy(): number {

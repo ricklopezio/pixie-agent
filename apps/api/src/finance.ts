@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TaskClassifier } from "./jev-classifier.js";
 import { initializePersonalTasks, listPersonalTasks, trackBill } from "./personal-tasks.js";
 import type { FastifyInstance } from "fastify";
 import { canAccessAccount, requireRole, type Principal } from "./auth.js";
@@ -16,7 +17,8 @@ export interface BankTransaction {
 
 export interface TransactionsProvider {
   readonly mode: "mock" | "sandbox" | "live";
-  transactions(asOf: Date): Promise<BankTransaction[]>;
+  classifier?: TaskClassifier;
+  transactions(asOf: Date, principal?: Principal): Promise<BankTransaction[]>;
 }
 
 /** Local synthetic fixtures, not Plaid Sandbox and never a real bank connection. */
@@ -71,11 +73,12 @@ export function detectRecurringBills(transactions: BankTransaction[]) {
 }
 
 export async function discoverBills(provider: TransactionsProvider, principal: Principal, asOf = new Date()) {
-  const transactions = (await provider.transactions(asOf)).filter(tx => canAccessAccount(principal, tx.accountId));
+  const transactions = (await provider.transactions(asOf, principal)).filter(tx => canAccessAccount(principal, tx.accountId));
+  const bills = await Promise.all(detectRecurringBills(transactions).map(async (bill, index) => ({ ...bill, listSuggestion: provider.classifier ? index < 25 ? await provider.classifier.classify({ merchant: bill.merchant, frequency: bill.frequency }) : { list: "Needs review" as const, confidence: 0, source: "review" as const, model: null, needsReview: true } : { list: "Bills" as const, confidence: null, source: "rules" as const, model: null, needsReview: false } })));
   return {
     provider: "plaid", mode: provider.mode, synthetic: provider.mode !== "live", bankConnected: false,
     notice: provider.mode === "live" ? "Transaction-derived estimates require merchant verification." : `DEMO: ${provider.mode === "sandbox" ? "Plaid Sandbox" : "mock"} synthetic transactions. No real bank is connected; these are not your bills.`,
-    asOf: asOf.toISOString(), bills: detectRecurringBills(transactions),
+    asOf: asOf.toISOString(), bills,
     taskCreated: false, paymentInitiated: false
   };
 }

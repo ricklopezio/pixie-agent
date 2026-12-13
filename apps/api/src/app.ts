@@ -1,6 +1,9 @@
 import { registerPgeDemo, type PgeDemo } from "./pge-demo.js";
 import { registerFileRoutes, type PrivateFiles } from "./files.js";
 import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
+import { PersonalWorkspace, registerWorkspace } from "./personal-workspace.js";
+import { registerPlaidLinkRoutes, type PlaidSandboxLink } from "./plaid-link.js";
+import { registerNotteHandoffRoutes, type NotteHandoff } from "./notte-handoff.js";
 import { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
 import { registerSupabaseAuth, type SupabaseAuthOptions } from "./supabase-auth.js";
@@ -34,6 +37,8 @@ export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   /** Checks execution dependencies without exposing credentials or error details. */
   readiness?: () => Promise<boolean>;
   transactionsProvider?: TransactionsProvider;
+  plaidLink?: PlaidSandboxLink;
+  notteHandoff?: NotteHandoff;
   privateFiles?: PrivateFiles;
   supabaseAuth?: SupabaseAuthOptions;
 }
@@ -102,8 +107,14 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   });
   registerPgeDemo(app, options.db, options.pgeDemo);
   registerFinanceRoutes(app, options.db, options.transactionsProvider);
+  if(options.plaidLink) registerPlaidLinkRoutes(app,options.db,options.plaidLink);
+  if(options.notteHandoff) {registerNotteHandoffRoutes(app,options.db,options.notteHandoff);app.addHook("onClose",async()=>options.notteHandoff!.close());}
+  const workspace = new PersonalWorkspace(options.db, options.pgeDemo);
+  registerWorkspace(app, options.db, workspace);
+  const recurrenceTimer = setInterval(() => workspace.tick(), 60_000); recurrenceTimer.unref();
+  app.addHook("onClose", async () => { clearInterval(recurrenceTimer); });
   registerFileRoutes(app, options.db, options.privateFiles);
-  registerMcpRoute(app, { pgeDemo: options.pgeDemo, transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
+  registerMcpRoute(app, { notteHandoff:options.notteHandoff, pgeDemo: options.pgeDemo, transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
   return {
     app,
     runs,

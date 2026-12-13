@@ -14,8 +14,34 @@ export class BoardWork {
   constructor(private readonly options: BoardWorkOptions) {
     this.handle = options.handle ?? board({team: options.team}).as("pixie", {can: {[options.channel + "/"]: ["read", "post", "react", "label"]}});
     options.db.exec(`CREATE TABLE IF NOT EXISTS pixie_board_tasks (intent_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, channel TEXT NOT NULL, state TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS personal_board_tasks (task_id TEXT PRIMARY KEY,board_id TEXT NOT NULL,state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pixie_board_outbox (id TEXT PRIMARY KEY, intent_id TEXT NOT NULL, event TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', error TEXT, created_at TEXT NOT NULL)`);
     this.retry = setInterval(() => { void this.flush().catch(() => undefined); }, 30_000); this.retry.unref();
+  }
+  async syncPersonal() {
+    if (!this.options.db.prepare("SELECT 1 FROM sqlite_master WHERE name='personal_work_links'").get()) return;
+    const rows=this.options.db.prepare("SELECT t.id,t.title,t.status,r.synthetic,l.payment_id FROM personal_tasks t JOIN personal_responsibilities r ON r.id=t.responsibility_id LEFT JOIN personal_work_links l ON l.task_id=t.id WHERE t.tenant_id='tenant_demo' AND r.synthetic=1").all() as {id:string;title:string;status:string;payment_id:string|null}[];
+    for(const row of rows) {
+      let entry=this.options.db.prepare("SELECT board_id FROM personal_board_tasks WHERE task_id=?").get(row.id) as {board_id:string}|undefined;
+      if(!entry) {
+        const payment=row.payment_id ? this.options.db.prepare("SELECT task_id FROM pixie_board_tasks WHERE intent_id=?").get(row.payment_id) as {task_id:string}|undefined : undefined;
+        const id=payment?.task_id ?? (await this.handle.tasks.create(this.options.channel,{id:`pixie-work-${row.id}`,text:`${row.title}\nSynthetic recurring responsibility. Inspect and continue in Pixie: ${this.options.baseUrl}/#/workspace\nNo payment authorized by this task.`,noSync:true,labels:{"pixie.kind":"personal-task","pixie.id":row.id}})).task.id;
+        this.options.db.prepare("INSERT OR IGNORE INTO personal_board_tasks VALUES (?,?,'ready')").run(row.id,id);entry={board_id:id};
+      }
+      if(row.payment_id && !this.options.db.prepare("SELECT 1 FROM pixie_board_tasks WHERE intent_id=?").get(row.payment_id)) {
+        this.options.db.prepare("INSERT INTO pixie_board_tasks VALUES (?,?,?,'ready')").run(row.payment_id,entry.board_id,this.options.channel);
+        await this.handle.reply(entry.board_id,{id:`pixie-work-payment-${row.payment_id}`,text:`Payment proposal linked. Inspect exact owner approval and checked result in Pixie: ${this.options.baseUrl}/#/payments/${row.payment_id}`,noSync:true});
+      } else if(row.payment_id) {
+        const payment=this.options.db.prepare("SELECT task_id FROM pixie_board_tasks WHERE intent_id=?").get(row.payment_id) as {task_id:string};
+        if(payment.task_id!==entry.board_id) {
+          // Keep the thread that owns execution/receipt evidence; close the superseded intake task explicitly.
+          await this.handle.reply(payment.task_id,{id:`pixie-intake-link-${row.id}`,text:"Recurring Bills responsibility linked to this same payment work item. Pixie retains the original intake evidence.",noSync:true});
+          const old=await this.handle.thread(entry.board_id);
+          if(!["completed","canceled"].includes(old.message.task?.state??""))await this.handle.tasks.cancel(entry.board_id,"Superseded by the linked payment work item; no separate operation will run.");
+          this.options.db.prepare("UPDATE personal_board_tasks SET board_id=? WHERE task_id=?").run(payment.task_id,row.id);
+        }
+      }
+    }
   }
   importAuditHistory() {
     const rows = this.options.db.prepare("SELECT a.rowid AS audit_id,a.intent_id,a.event FROM pge_payment_audit a JOIN pge_payment_intents p ON p.id=a.intent_id WHERE p.tenant_id='tenant_demo' ORDER BY a.rowid").all() as {audit_id: number; intent_id: string; event: string}[];
@@ -39,7 +65,11 @@ export class BoardWork {
     return (this.options.db.prepare("SELECT b.*,p.tenant_id,p.account_id FROM pixie_board_tasks b JOIN pge_payment_intents p ON p.id=b.intent_id WHERE p.tenant_id=?").all(principal.tenantId) as {intent_id: string; task_id: string; channel: string; state: string; account_id: string}[]).filter(row => canAccessAccount(principal, row.account_id)).map(row => ({paymentId: row.intent_id, taskId: row.task_id, channel: row.channel, state: row.state}));
   }
   async thread(principal: Principal, taskId: string) {
-    const owned = this.list(principal).find(task => task.taskId === taskId);
+    let owned = this.list(principal).find(task => task.taskId === taskId);
+    if(!owned && this.options.db.prepare("SELECT 1 FROM sqlite_master WHERE name='personal_tasks'").get()) {
+      const personal=this.options.db.prepare("SELECT r.account_id FROM personal_board_tasks b JOIN personal_tasks t ON t.id=b.task_id JOIN personal_responsibilities r ON r.id=t.responsibility_id WHERE b.board_id=? AND t.tenant_id=?").get(taskId,principal.tenantId) as {account_id:string}|undefined;
+      if(personal && canAccessAccount(principal,personal.account_id)) owned={paymentId:"",taskId,channel:this.options.channel,state:"ready"};
+    }
     if (!owned) throw new Error("Task not found");
     const data = await this.handle.thread(taskId);
     const state = data.message.task?.state ?? "unknown";
@@ -60,6 +90,7 @@ export class BoardWork {
     return created.task.id;
   }
   private async drain() {
+    await this.syncPersonal();
     while (true) {
       const item = this.options.db.prepare("SELECT * FROM pixie_board_outbox WHERE state='pending' ORDER BY rowid LIMIT 1").get() as {id: string; intent_id: string; event: string; created_at: string} | undefined;
       if (!item) return;
@@ -68,6 +99,8 @@ export class BoardWork {
         const descriptions: Record<string, string> = {
           proposal_created: "Intake: synthetic PG&E payment proposal created. Waiting for exact owner approval in Pixie.",
           proposal_limit_revised: "Owner's draft limit changed before approval. No payment authority granted.",
+          funding_selected: "Synthetic saved funding method selected. Any previous approval was discarded; review the new exact fee and total in Pixie.",
+          proposal_date_refreshed: "Payment date changed. Owner must review and approve the updated proposal.",
           exact_payment_approved: "Owner approved the exact amount, demo funding account, and spending cap in authenticated Pixie. Approval is time limited.",
           execution_started: "Pixie is preparing an isolated Notte/smol run under the saved approval.",
           simulated_payment_posted: "The test portal issued a simulated receipt. Independent verification is still pending; do not submit again.",

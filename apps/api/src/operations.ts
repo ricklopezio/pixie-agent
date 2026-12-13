@@ -1,4 +1,5 @@
 import type { PgeDemo } from "./pge-demo.js";
+import type { NotteHandoff } from "./notte-handoff.js";
 import type { TransactionsProvider } from "./finance.js";
 import type { PostgresRuns } from "./postgres-runs.js";
 import { inputJsonSchema, outputJsonSchema, type AutomationDefinition } from "@gateway/definition";
@@ -10,6 +11,7 @@ import { runResult, runView } from "./views.js";
 import { listRepositoryOperations, operationBinding } from "./contracts.js";
 
 export interface OperationsContext {
+  notteHandoff?: NotteHandoff;
   pgeDemo?: PgeDemo;
   transactionsProvider?: TransactionsProvider;
   runs: RunManager;
