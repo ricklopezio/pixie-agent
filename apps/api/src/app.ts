@@ -1,3 +1,4 @@
+import { registerFileRoutes, type PrivateFiles } from "./files.js";
 import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
 import { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
@@ -31,6 +32,7 @@ export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   /** Checks execution dependencies without exposing credentials or error details. */
   readiness?: () => Promise<boolean>;
   transactionsProvider?: TransactionsProvider;
+  privateFiles?: PrivateFiles;
   supabaseAuth?: SupabaseAuthOptions;
 }
 
@@ -97,6 +99,7 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
     sendEvidenceFile: studio.sendEvidenceFile
   });
   registerFinanceRoutes(app, options.db, options.transactionsProvider);
+  registerFileRoutes(app, options.db, options.privateFiles);
   registerMcpRoute(app, { transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
   return {
     app,

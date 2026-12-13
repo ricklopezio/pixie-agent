@@ -1,0 +1,31 @@
+import './load-env.mjs';
+import { appendFileSync } from 'node:fs';
+const env = process.env;
+if (!env.PLAID_CLIENT_ID || !env.PLAID_SANDBOX_SECRET) throw new Error('Sandbox credentials are missing');
+async function plaid(path, params) {
+  const response = await fetch(`https://sandbox.plaid.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_id: env.PLAID_CLIENT_ID, secret: env.PLAID_SANDBOX_SECRET, ...params }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(`Plaid Sandbox ${path}: ${data.error_code ?? response.status}`);
+  return data;
+}
+let token = env.PLAID_SANDBOX_ACCESS_TOKEN;
+if (!token) {
+  const created = await plaid('/sandbox/public_token/create', { institution_id: 'ins_109508', initial_products: ['transactions'] });
+  const exchanged = await plaid('/item/public_token/exchange', { public_token: created.public_token });
+  token = exchanged.access_token;
+  appendFileSync('.env', `\nPLAID_SANDBOX_ACCESS_TOKEN=${token}\n`);
+  const transactions = [];
+  const asOf = new Date();
+  for (let monthsAgo = 3; monthsAgo >= 1; monthsAgo--) {
+    for (const [merchant, day, amount] of [['PG&E',8,[164.32,178.46,192.18][3-monthsAgo]],['Netflix',12,17.99],['AT&T',15,85]]) {
+      const date = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth()-monthsAgo, day)).toISOString().slice(0,10);
+      transactions.push({ description: merchant, date_posted: date, date_transacted: date, amount, iso_currency_code: 'USD' });
+    }
+  }
+  await plaid('/sandbox/transactions/create', { access_token: token, transactions });
+  console.log('Created a Plaid Sandbox Item and seeded nine synthetic bill payments. No real bank connected.');
+} else console.log('Reusing the existing Sandbox Item; no duplicate transactions seeded.');
+const end = new Date(), start = new Date(end); start.setUTCDate(start.getUTCDate()-180);
+const result = await plaid('/transactions/get', { access_token: token, start_date: start.toISOString().slice(0,10), end_date: end.toISOString().slice(0,10) });
+console.log(JSON.stringify({ mode: 'sandbox', synthetic: true, transactionsAvailable: result.total_transactions }));

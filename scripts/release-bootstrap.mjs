@@ -16,7 +16,7 @@ function run(command, args, options = {}) {
   if (result.status !== 0) throw new Error(`${command} failed`);
 }
 run('tar', ['-xzf', '/tmp/pixie-release.tar.gz']);
-run('npm', ['ci']);
+run('npm', ['ci', '--include=dev']);
 run('npm', ['run', 'build']);
 const runtime = `${process.cwd()}/.runtime`;
 run('sh', ['-c', 'curl -LsSf https://astral.sh/uv/0.9.7/install.sh | sh'], { env: { ...env, UV_INSTALL_DIR: `${runtime}/bin`, UV_NO_MODIFY_PATH: '1' } });

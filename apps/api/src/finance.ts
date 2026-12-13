@@ -13,7 +13,7 @@ export interface BankTransaction {
 }
 
 export interface TransactionsProvider {
-  readonly mode: "mock" | "live";
+  readonly mode: "mock" | "sandbox" | "live";
   transactions(asOf: Date): Promise<BankTransaction[]>;
 }
 
@@ -71,8 +71,8 @@ export function detectRecurringBills(transactions: BankTransaction[]) {
 export async function discoverBills(provider: TransactionsProvider, principal: Principal, asOf = new Date()) {
   const transactions = (await provider.transactions(asOf)).filter(tx => canAccessAccount(principal, tx.accountId));
   return {
-    provider: "plaid", mode: provider.mode, synthetic: provider.mode === "mock", bankConnected: false,
-    notice: provider.mode === "mock" ? "DEMO: synthetic transactions. No bank is connected; these are not your bills." : "Transaction-derived estimates require merchant verification.",
+    provider: "plaid", mode: provider.mode, synthetic: provider.mode !== "live", bankConnected: false,
+    notice: provider.mode === "live" ? "Transaction-derived estimates require merchant verification." : `DEMO: ${provider.mode === "sandbox" ? "Plaid Sandbox" : "mock"} synthetic transactions. No real bank is connected; these are not your bills.`,
     asOf: asOf.toISOString(), bills: detectRecurringBills(transactions),
     taskCreated: false, paymentInitiated: false
   };
@@ -81,6 +81,7 @@ export async function discoverBills(provider: TransactionsProvider, principal: P
 export function registerFinanceRoutes(app: FastifyInstance, db: DatabaseSync, provider?: TransactionsProvider) {
   app.get("/v1/finance/discovery", { preHandler: requireRole(db, "any") }, async (req, reply) => {
     if (!provider) return reply.code(503).send({ error: "Bank discovery is not configured" });
-    return discoverBills(provider, req.principal);
+    try { return await discoverBills(provider, req.principal); }
+    catch { return reply.code(502).send({ error: "Bank discovery is unavailable. Retry after Sandbox initialization." }); }
   });
 }

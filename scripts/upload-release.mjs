@@ -8,7 +8,7 @@ if (archive.status !== 0) throw new Error('Could not package committed source');
 const digest = createHash('sha256').update(archive.stdout).digest('hex');
 const headers = { apikey: env.SUPABASE_SECRET_KEY };
 const bucket = 'pixie-personal-releases';
-const created = await fetch(`${env.SUPABASE_URL}/storage/v1/bucket`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 104857600 }) });
+const created = await fetch(`${env.SUPABASE_URL}/storage/v1/bucket`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 52428800 }) });
 if (!created.ok && created.status !== 400 && created.status !== 409) throw new Error(`Release bucket failed: ${created.status}`);
 const object = `${digest}.tar.gz`;
 const response = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${bucket}/${object}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/gzip', 'x-upsert': 'true' }, body: archive.stdout });

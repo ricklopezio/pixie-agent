@@ -1,3 +1,5 @@
+import { PrivateFiles } from "./files.js";
+import { PlaidSandboxProvider } from "./plaid-sandbox.js";
 import { validateDeployment } from "./deployment-config.js";
 import { MockPlaidProvider } from "./finance.js";
 import { postgresConfig } from './postgres-config.js';
@@ -143,7 +145,10 @@ const { app, shutdown } = buildApp({
     return true;
   },
   accountSecrets,
-  transactionsProvider: env.PLAID_PROVIDER === "mock" ? new MockPlaidProvider() : undefined,
+  privateFiles: env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? new PrivateFiles({ url: env.SUPABASE_URL, secret: env.SUPABASE_SECRET_KEY, bucket: env.PIXIE_STORAGE_BUCKET ?? "pixie-personal-private" }) : undefined,
+  transactionsProvider: env.PLAID_PROVIDER === "sandbox" ? new PlaidSandboxProvider({
+    clientId: env.PLAID_CLIENT_ID!, secret: env.PLAID_SANDBOX_SECRET!, accessToken: env.PLAID_SANDBOX_ACCESS_TOKEN!
+  }) : env.PLAID_PROVIDER === "mock" ? new MockPlaidProvider() : undefined,
   db,
   endpointExecution,
   runner,

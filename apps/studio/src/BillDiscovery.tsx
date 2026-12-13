@@ -14,9 +14,9 @@ export function BillDiscovery() {
     finally { setBusy(false); }
   }
   return <section className="panel">
-    <div className="row"><h2>Recurring bill discovery</h2><span className="badge">Demo · synthetic bank data</span></div>
+    <div className="row"><h2>Recurring bill discovery</h2><span className="badge">Demo · synthetic transactions</span></div>
     <p>No bank connection or real payment. Review suggested recurring bills before creating tasks.</p>
-    <button onClick={() => void discover()} disabled={busy}>{busy ? "Reviewing transactions…" : "Discover demo bills"}</button>
+    <button onClick={() => void discover()} disabled={busy}>{busy ? "Reviewing transactions…" : "Discover recurring bills"}</button>
     {error && <p className="error" role="alert">{error}</p>}
     {result && <div aria-live="polite"><p>{result.notice}</p>{result.bills.map(bill => <div key={bill.merchant} className="panel">
       <h3>{bill.merchant} · likely {bill.frequency}</h3>
