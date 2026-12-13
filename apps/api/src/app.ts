@@ -2,6 +2,8 @@ import { registerPgeDemo, type PgeDemo } from "./pge-demo.js";
 import { registerFileRoutes, type PrivateFiles } from "./files.js";
 import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
 import { PersonalWorkspace, registerWorkspace } from "./personal-workspace.js";
+import { registerAgentActivity } from "./agent-activity.js";
+import { registerPersonalUsage } from "./personal-usage.js";
 import { registerPlaidLinkRoutes, type PlaidSandboxLink } from "./plaid-link.js";
 import { registerNotteHandoffRoutes, type NotteHandoff } from "./notte-handoff.js";
 import { AccountSecrets } from "./account-secrets.js";
@@ -111,6 +113,8 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   if(options.notteHandoff) {registerNotteHandoffRoutes(app,options.db,options.notteHandoff);app.addHook("onClose",async()=>options.notteHandoff!.close());}
   const workspace = new PersonalWorkspace(options.db, options.pgeDemo);
   registerWorkspace(app, options.db, workspace);
+  registerAgentActivity(app,options.db,options.publicBaseUrl,options.pgeDemo);
+  registerPersonalUsage(app, options.db);
   const recurrenceTimer = setInterval(() => workspace.tick(), 60_000); recurrenceTimer.unref();
   app.addHook("onClose", async () => { clearInterval(recurrenceTimer); });
   registerFileRoutes(app, options.db, options.privateFiles);

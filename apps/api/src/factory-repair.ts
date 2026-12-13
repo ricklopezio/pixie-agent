@@ -28,12 +28,13 @@ export class FactoryRepair implements RepairPlanner {
       const request = join(cwd, "request.txt");
       await writeFile(request, prompt, {mode: 0o600});
       const raw = await this.runner(this.executable, ["exec", "--cwd", cwd, "--require-folder-trust", "--only-tools", "Read", "--no-telemetry", "--no-cloud-sync", "--output-format", "json", "-f", request], cwd);
-      const envelope = JSON.parse(raw) as {is_error?: boolean; result?: string};
+      const envelope = JSON.parse(raw) as {is_error?: boolean; result?: string;usage?:Record<string,unknown>};
       if (envelope.is_error || typeof envelope.result !== "string") throw new Error("Factory proposal failed");
       const proposal = proposalSchema.parse(JSON.parse(envelope.result.replace(/^```(?:json)?\s*|\s*```$/g, "")));
+      const usage=Object.fromEntries(Object.entries(envelope.usage??{}).filter(([key,value])=>/^[A-Za-z0-9_]{1,80}$/.test(key)&&typeof value==="number"&&Number.isFinite(value)&&value>=0)) as Record<string,number>;
       await mkdir(this.artifacts, {recursive: true});
       await writeFile(join(this.artifacts, `${randomUUID()}.json`), JSON.stringify({provider: "factory", at: new Date().toISOString(), synthetic: true, patch: {from: OLD_PAYMENT_LABEL, to: proposal.buttonLabel}, proposal, validation: "allowed label only; execution evaluation still required"}, null, 2), {mode: 0o600});
-      return proposal;
+      return {...proposal,usage};
     } finally { await rm(cwd, {recursive: true, force: true}); }
   }
 }

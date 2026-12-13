@@ -1,4 +1,6 @@
 import type { BoardWork } from "./board-work.js";
+import { publicWorkflow } from "./agent-activity.js";
+import { assertUsageBudget } from "./personal-usage.js";
 import { registerPaymentRoutes } from "./pge-payment-routes.js";
 import { PgePayments } from "./pge-payments.js";
 import { paymentDefinition, receiptText, OLD_PAYMENT_LABEL, PAYMENT_LABEL } from "./pge-payment-definition.js";
@@ -101,7 +103,7 @@ export class PgeDemo {
   }
   list(principal: Principal) {
     return (this.options.db.prepare("SELECT id,account_id FROM pge_partner_runs WHERE tenant_id=? ORDER BY created_at DESC").all(principal.tenantId) as {id: string; account_id: string}[])
-      .filter(row => canAccessAccount(principal, row.account_id)).slice(0, 20).map(row => this.get(principal, row.id));
+      .filter(row => canAccessAccount(principal, row.account_id)).slice(0, 100).map(row => this.get(principal, row.id));
   }
   status() {
     const live = this.engine === "live";
@@ -119,8 +121,16 @@ export class PgeDemo {
   }
   async syncBoard() { this.options.boardWork?.importAuditHistory(); await this.options.boardWork?.flush(); }
   get(principal: Principal, id: string) {
-    const row = this.options.db.prepare("SELECT * FROM pge_partner_runs WHERE id=? AND tenant_id=?").get(id, principal.tenantId) as { account_id: string; result: string | null } | undefined;
-    return row && canAccessAccount(principal, row.account_id) ? { ...row, events: this.options.db.prepare("SELECT at,data FROM pge_partner_events WHERE run_id=? ORDER BY rowid").all(id).map(event => ({ at: event.at, ...JSON.parse(event.data as string) })), result: row.result ? JSON.parse(row.result) : null, synthetic: true } : null;
+    const row = this.options.db.prepare("SELECT * FROM pge_partner_runs WHERE id=? AND tenant_id=?").get(id, principal.tenantId) as { account_id: string; result: string | null;scenario: string } | undefined;
+    if(!row || !canAccessAccount(principal,row.account_id))return null;
+    const events=this.options.db.prepare("SELECT at,data FROM pge_partner_events WHERE run_id=? ORDER BY rowid").all(id).map(event=>({at:event.at,...JSON.parse(event.data as string)}));
+    const snapshot=events.find(event=>event.type==="definition_snapshot");
+    const engine=events.find(event=>event.type==="stage" && event.name==="smol.execute")?.engine ?? "not_recorded";
+    const attempt=this.options.db.prepare("SELECT a.intent_id,a.version,p.funding FROM pge_payment_attempts a JOIN pge_payment_intents p ON p.id=a.intent_id WHERE a.run_id=? AND p.tenant_id=?").get(id,principal.tenantId) as {intent_id:string;version:1|2;funding:string}|undefined;
+    const reference=attempt ? paymentDefinition(this.options.baseUrl,attempt.intent_id,"redacted",attempt.version,attempt.funding)
+      : scenarios.includes(row.scenario as Scenario) ? (engine==="live"?pgeLiveDefinition:pgeDefinition)(this.options.baseUrl,row.scenario as Scenario) : undefined;
+    return {...row,events,result:row.result?JSON.parse(row.result):null,synthetic:true,engine,paymentId:attempt?.intent_id,
+      definition:snapshot?.definition ?? (reference?publicWorkflow(reference):undefined),definitionSource:snapshot?"recorded":"reference_contract_not_historical_snapshot",automationId:snapshot?.definition?.id??reference?.id};
   }
   evidencePath(principal: Principal, id: string, ref: string) {
     if (!this.get(principal, id) || !/^[a-zA-Z0-9_.-]+$/.test(ref) || ref.includes("..")) return null;
@@ -131,6 +141,7 @@ export class PgeDemo {
     this.options.db.prepare("INSERT INTO pge_partner_events VALUES (?,?,?)").run(id, new Date().toISOString(), JSON.stringify(data));
   }
   start(principal: Principal, accountId: string, scenario: Scenario) {
+    assertUsageBudget(this.options.db, principal);
     if (!canAccessAccount(principal, accountId) || !this.options.db.prepare("SELECT 1 FROM accounts WHERE id=? AND tenant_id=?").get(accountId, principal.tenantId)) throw new Error("Account unavailable");
     if (!this.options.browser || !this.options.worker || !this.options.tracing.configured) throw new Error("Configure Notte, smol, and Traceroot first");
     if (this.engine === "live" && !this.options.worker.liveDecisions) throw new Error("Live decisions require TYPESAFE_API_KEY");
@@ -146,6 +157,7 @@ export class PgeDemo {
     return { id, state: "running", synthetic: true, paymentInitiated: false };
   }
   startPayment(principal: Principal, intentId: string, repairedVersion?: 1 | 2) {
+    assertUsageBudget(this.options.db, principal);
     if (!this.options.browser || !this.options.worker || !this.options.tracing.configured || this.closing || this.active.size) throw new Error("Partner execution unavailable or busy");
     const intent = this.payments.get(principal, intentId);
     const skill = this.options.db.prepare("SELECT version FROM pge_payment_skills WHERE tenant_id=?").get(principal.tenantId) as {version: number} | undefined;
@@ -162,6 +174,7 @@ export class PgeDemo {
     return this.launch(id, intent.account_id, "payment", {definition: paymentDefinition(this.options.baseUrl, intentId, token, version, intent.funding), input: {receipt: receiptText(intentId, intent.funding)}, intentId, version});
   }
   async improvePayment(principal: Principal, failedRunId: string) {
+    assertUsageBudget(this.options.db, principal);
     const run = this.get(principal, failedRunId);
     const attempt = this.options.db.prepare("SELECT * FROM pge_payment_attempts WHERE run_id=? AND version=1").get(failedRunId) as {intent_id: string} | undefined;
     if (!run || !attempt || (run as {state?: string}).state !== "needs_review" || this.payments.receipt(attempt.intent_id) || !this.options.repairPlanner) throw new Error("A failed, unpaid skill-v1 run and repair model are required");
@@ -171,6 +184,7 @@ export class PgeDemo {
     this.options.db.prepare("INSERT INTO pge_payment_repairs (failed_run_id,tenant_id,intent_id,old_label,new_label,state,model) VALUES (?,?,?,?,?,'proposing',?)").run(failedRunId, principal.tenantId, attempt.intent_id, OLD_PAYMENT_LABEL, PAYMENT_LABEL, this.options.repairPlanner.model);
     try {
       const proposal = await this.options.repairPlanner.propose(labels);
+      if(proposal.usage)this.event(failedRunId,{type:"provider_usage",provider:this.options.repairPlanner.model==="factory-droid"?"factory":"openai",usage:proposal.usage});
       if (proposal.buttonLabel !== PAYMENT_LABEL) throw new Error("Repair violates the allowed change");
       this.event(failedRunId, {type: "repair_proposal", changed: "button_label_only", from: OLD_PAYMENT_LABEL, to: proposal.buttonLabel, model: this.options.repairPlanner.model});
       const started = this.startPayment(principal, attempt.intent_id, 2);
@@ -200,6 +214,7 @@ export class PgeDemo {
   private async execute(id: string, accountId: string, scenario: Scenario | "payment", plan?: PaymentPlan) {
     const trace = this.options.tracing.start(plan ? "pge.simulated_payment" : "pge.review");
     let lease: Awaited<ReturnType<NotteBrowser["acquire"]>> | undefined;
+    let sessionStarted: number | undefined;
     let state = "failed"; let result: unknown = { error: "Partner execution did not complete", paymentInitiated: false };
     try {
       this.options.db.prepare("UPDATE pge_partner_runs SET trace_id=? WHERE id=?").run(trace?.traceId ?? null, id);
@@ -209,6 +224,7 @@ export class PgeDemo {
         const profile = this.options.db.prepare("SELECT 1 FROM sqlite_master WHERE name='notte_account_profiles'").get()
           ? this.options.db.prepare("SELECT p.profile_id FROM notte_account_profiles p JOIN pge_partner_runs r ON r.tenant_id=p.tenant_id AND r.account_id=p.account_id WHERE r.id=?").get(id) as {profile_id:string}|undefined : undefined;
         this.event(id, { type: "stage", name: "notte.acquire", savedProfileReused:Boolean(profile) }); lease = await this.options.browser!.acquire(profile?.profile_id);
+        sessionStarted = Date.now();
       } finally { browserSpan?.end(); }
       if (this.closing) throw new Error("Service shutting down");
       // Payments never use live decisions, whatever the configured engine.
@@ -219,16 +235,26 @@ export class PgeDemo {
       let finished;
       try {
         this.event(id, { type: "stage", name: "smol.execute", engine: live ? "live" : "scripted" });
+        this.event(id,{type:"definition_snapshot",definition:publicWorkflow(definition)});
         const decisions = live ? { engine: "live" as const } : { engine: "scripted" as const, script: plan ? [{operation: "CLICK", label: plan.version === 1 ? OLD_PAYMENT_LABEL : PAYMENT_LABEL}] : [] };
         const handle = this.options.worker!.start({ type: "run", runId: id, accountId, ...decisions, definition, input: plan?.input ?? {}, secrets: {}, evidenceDir: join(this.options.evidenceRoot, id), deadlineMs: 60_000, cancelOnStdinClose: true }, event => {
           if (event.type === "extraction") extraction = event;
-          if (plan && event.type === "observation" && event.availableActions) this.event(id, {type: "observed_actions", labels: event.availableActions.filter(action => action.kind === "click" && [PAYMENT_LABEL, "Cancel"].includes(action.label ?? "")).map(action => action.label)});
+          if (event.type === "observation" && event.availableActions) this.event(id, {type: "observed_actions", labels: event.availableActions.filter(action => action.kind === "click" && [PAYMENT_LABEL, OLD_PAYMENT_LABEL, BILL_LINK_LABEL, "Cancel"].includes(action.label ?? "")).map(action => action.label)});
           if (event.type === "checkpoint") this.event(id, { type: event.type, id: event.id, status: event.status });
-          if (event.type === "model_call") this.event(id, { type: event.type, checkpointId: event.checkpointId, model: event.model, operation: event.operation, confidence: event.confidence, latencyMs: event.latencyMs });
+          if (event.type === "model_call") {
+            const safeId=(value:string|null)=>value && /^[A-Za-z0-9_:-]{1,100}$/.test(value)?value:null;
+            const probabilities=(values:Record<string,number>|null|undefined)=>Object.fromEntries(Object.entries(values??{}).filter(([key,value])=>safeId(key)&&Number.isFinite(value)&&value>=0&&value<=1).slice(0,50));
+            const usage=Object.fromEntries(Object.entries(event.usage??{}).filter(([key,value])=>/^[A-Za-z0-9_]{1,80}$/.test(key)&&Number.isFinite(value)&&value>=0).slice(0,30));
+            this.event(id, { type: event.type, checkpointId: event.checkpointId, model: event.model, operation: event.operation, choice:safeId(event.choice),target:safeId(event.target), confidence: event.confidence, targetConfidence:event.targetConfidence,operationProbabilities:probabilities(event.operationProbabilities),targetProbabilities:probabilities(event.targetProbabilities),latencyMs: event.latencyMs,usage });
+          }
+          if(event.type==="policy_allowed")this.event(id,{type:event.type,checkpointId:event.checkpointId,kind:event.kind,boundInput:event.boundInput});
           if (event.type === "action") this.event(id, { type: event.type, checkpointId: event.checkpointId, step: event.step, kind: event.kind, action: event.action });
           if (event.type === "policy_rejected") this.event(id, { type: event.type, checkpointId: event.checkpointId, code: event.code });
           if (event.type === "screenshot") this.event(id, { type: event.type, ref: event.ref, label: event.label });
-          if (event.type === "finished") this.event(id, { type: event.type, outcome: event.outcome, modelCalls: event.modelCalls, actions: event.actions });
+          if (event.type === "finished") {
+            this.event(id, { type: event.type, outcome: event.outcome, modelCalls: event.modelCalls,providerCalls:event.providerCalls,elapsedMs:event.elapsedMs, actions: event.actions });
+            if (typeof event.machineDurationMs === "number" && Number.isFinite(event.machineDurationMs) && event.machineDurationMs >= 0) this.event(id,{type:"provider_usage",provider:"smol",usage:{machineDurationMs:event.machineDurationMs,machineCreated:1,machineDeleted:1}});
+          }
         }, lease.cdpUrl);
         this.handles.set(id, handle);
         finished = await handle.finished;
@@ -245,7 +271,7 @@ export class PgeDemo {
       } finally { verificationSpan?.update({ attributes: { "pixie.accepted": state === "completed" } }); verificationSpan?.end(); }
     } catch { state = "needs_review"; result = plan ? {error: "Payment execution was not verified. Check the saved receipt before any retry.", synthetic: true, realPaymentInitiated: false, simulatedPaymentPosted: Boolean(this.payments.receipt(plan.intentId)), receipt: this.payments.receipt(plan.intentId) ?? null} : { error: "Bill review was not verified. No action taken.", synthetic: true, paymentInitiated: false }; }
     finally {
-      try { await lease?.stop(); } catch { state = "needs_review"; result = { ...(result as Record<string, unknown>), error: "Browser cleanup could not be confirmed", cleanupVerified: false }; }
+      try { await lease?.stop(); if (lease && sessionStarted !== undefined) this.event(id,{type:"provider_usage",provider:"notte",usage:{sessionDurationMs:Date.now()-sessionStarted,sessionStopped:1}}); } catch { state = "needs_review"; result = { ...(result as Record<string, unknown>), error: "Browser cleanup could not be confirmed", cleanupVerified: false }; }
       trace?.update({ attributes: { "pixie.accepted": state === "completed", "pixie.synthetic": true } }); trace?.end();
       try { await this.options.tracing.flush(); this.event(id, { type: "trace_export", accepted: true }); } catch { state = "needs_review"; this.event(id, { type: "trace_export", accepted: false }); result = { ...(result as Record<string, unknown>), error: "Trace export could not be confirmed", paymentInitiated: false }; }
       this.options.db.prepare("UPDATE pge_partner_runs SET state=?,result=? WHERE id=?").run(state, JSON.stringify(result), id);

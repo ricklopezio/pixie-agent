@@ -46,6 +46,7 @@ export class SmolWorker implements WorkerRunner {
     const started = Date.now();
     const finished = (async (): Promise<FinishedEvent> => {
       let id: string | undefined;
+      let machineStarted: number | undefined;
       let result: FinishedEvent | undefined;
       try {
         if (!this.#accepts(command, cdpUrl)) throw new Error("Unsupported remote command");
@@ -55,6 +56,7 @@ export class SmolWorker implements WorkerRunner {
           ttlSeconds: 600, autoStopSeconds: 60, labels: { app: "pixie-personal", workflow: "pge-read-only" } }, abort.signal) as { id: string };
         id = machine.id;
         if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Missing machine id");
+        machineStarted = Date.now();
         const files = ["pyproject.toml", "uv.lock", ...(await readdir(join(this.workerDir, "gateway_worker"))).filter(name => name.endsWith(".py")).map(name => `gateway_worker/${name}`)];
         // Parent directories are created explicitly before uploading files.
         const setup = await this.client.request(`/machines/${id}/exec`, "POST", { command: ["mkdir", "-p", "/workspace/worker/gateway_worker", "/workspace/evidence"], timeoutSeconds: 30 }, abort.signal) as { exitCode: number };
@@ -88,7 +90,7 @@ export class SmolWorker implements WorkerRunner {
       } finally {
         clearTimeout(timer);
         if (id) {
-          try { await this.client.request(`/machines/${id}`, "DELETE", undefined, AbortSignal.timeout(30_000)); }
+          try { await this.client.request(`/machines/${id}`, "DELETE", undefined, AbortSignal.timeout(30_000)); if (result && machineStarted !== undefined) result.machineDurationMs = Date.now() - machineStarted; }
           catch { result = { type: "finished", outcome: "failed", reason: "Machine cleanup could not be confirmed; VM TTL is enforced", elapsedMs: Date.now() - started, modelCalls: 0, actions: 0 }; }
         }
       }

@@ -1,0 +1,24 @@
+import {useMemo,useState} from 'react';
+import {Background,Controls,Handle,MarkerType,Position,ReactFlow,type Node,type NodeProps} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+
+export type PartnerEvent={type:string;at?:string;name?:string;id?:string;status?:string;outcome?:string;accepted?:boolean;checkpointId?:string;engine?:string;model?:string;operation?:string;choice?:string;target?:string|null;confidence?:number|null;latencyMs?:number|null;ref?:string;label?:string;[key:string]:unknown};
+export type PartnerDefinition={id?:string;name?:string;effect?:string;inputs?:unknown[];outputs?:unknown[];checkpoints?:{id:string;objective?:string;precondition?:unknown[];postcondition?:unknown[];allowedEffects?:string[];maxActions?:number}[];limits?:unknown};
+type FlowData=Record<string,unknown>&{title:string;detail:string;status:string;event?:PartnerEvent;checkpoint?:NonNullable<PartnerDefinition['checkpoints']>[number]};
+function ObservedNode({data}:NodeProps<Node<FlowData>>) {return <div className={`flow-node ${data.status}`}><Handle type="target" position={Position.Left}/><div className="flow-node-title">{data.title}</div><div className="flow-node-detail">{data.detail}</div><Handle type="source" position={Position.Right}/></div>;}
+const nodeTypes={observed:ObservedNode};
+const title=(event:PartnerEvent)=>event.type==='stage'?event.name??'Execution stage':event.type==='model_call'?String(event.model??'').includes('scripted')?'Scripted action choice':String(event.model??'').toLowerCase().includes('jev')?'Jev decision':'Model decision':event.type==='checkpoint'?`Checkpoint · ${event.id??event.checkpointId??''}`:event.type==='verification'?'Independent verification':event.type==='trace_export'?'Trace export':event.type==='repair_proposal'?'Repair proposal':event.type==='improvement_evaluation'?'Improvement evaluation':event.type.replaceAll('_',' ');
+export function PartnerFlow({events,definition,running=false}:{events:PartnerEvent[];definition?:PartnerDefinition;running?:boolean}) {
+  const [selected,setSelected]=useState<FlowData|null>(null);
+  const {nodes,edges,count}=useMemo(()=>{
+    const observed=events.filter(event=>['stage','model_call','observed_actions','policy_allowed','action','checkpoint','verification','policy_rejected','repair_proposal','improvement_evaluation','trace_export','finished'].includes(event.type));
+    const data:FlowData[]=observed.length?observed.slice(-60).map(event=>({title:title(event),detail:[event.engine,event.operation,event.status,event.outcome,event.accepted===undefined?null:event.accepted?'accepted':'rejected'].filter(Boolean).join(' · ')||'Recorded event',status:event.accepted===false||event.type==='policy_rejected'||event.status==='failed'?'failed':event.status==='started'&&running?'active':'done',event})):(definition?.checkpoints??[]).map(checkpoint=>({title:checkpoint.id,detail:checkpoint.objective??'Declared checkpoint',status:'declared',checkpoint}));
+    const nodes:Node<FlowData>[]=data.map((item,index)=>({id:String(index),type:'observed',position:{x:(index%4)*240,y:Math.floor(index/4)*145},data:item}));
+    return {nodes,edges:nodes.slice(1).map((node,index)=>({id:`e${index}`,source:String(index),target:node.id,animated:running&&index===nodes.length-2,markerEnd:{type:MarkerType.ArrowClosed},style:{stroke:observed.length?'var(--accent-deep, #456421)':'var(--muted, #66705e)'},label:observed.length?undefined:'declared order'})),count:observed.length};
+  },[events,definition,running]);
+  return <section className="panel flow-panel"><div className="row" style={{justifyContent:'space-between'}}><h2>{count?'Recorded execution flow':'Workflow contract'}</h2><span className="badge">{count?running?'Live persisted events':'Saved history':'Declared checkpoints'}</span></div>
+    <p className="muted">{count?'Nodes show recorded stages and decisions in event order. Click a node to inspect its structured evidence.':'These are the declared checkpoints, not a claim that a run executed them.'}{count>60?' Showing the latest 60 flow events; the full timeline remains below.':''}</p>
+    {nodes.length?<div className="flow-canvas"><ReactFlow key={count?'observed':'declared'} nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{padding:0.18}} nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} panOnScroll colorMode="light" onNodeClick={(_,node)=>setSelected(node.data)} onPaneClick={()=>setSelected(null)}><Background gap={20} color="var(--line, #dfe4d8)"/><Controls showInteractive={false}/></ReactFlow></div>:<p>No workflow checkpoints or execution events were recorded.</p>}
+    {selected&&<div className="panel" style={{marginTop:12}}><h3>{selected.title}</h3><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(selected.event??selected.checkpoint,null,2)}</pre></div>}
+  </section>;
+}

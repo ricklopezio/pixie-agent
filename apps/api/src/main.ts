@@ -9,7 +9,6 @@ import { NotteBrowser } from "./partner-browser.js";
 import { SmolClient, SmolWorker } from "./smol-worker.js";
 import { PartnerTracing } from "./partner-tracing.js";
 import { PrivateFiles } from "./files.js";
-import { PlaidSandboxProvider } from "./plaid-sandbox.js";
 import { validateDeployment } from "./deployment-config.js";
 import { MockPlaidProvider } from "./finance.js";
 import { postgresConfig } from './postgres-config.js';
@@ -161,8 +160,7 @@ const pgeDemo = new PgeDemo({ db, baseUrl: publicBaseUrl, evidenceRoot: resolve(
   tracing: pgeTracing, boardWork, repairPlanner: env.PIXIE_REPAIR_PROVIDER === "factory"
     ? new FactoryRepair(env.PIXIE_FACTORY_EXECUTABLE ?? "droid", resolve(dataDir, "factory-repairs"))
     : env.OPENAI_API_KEY ? new OpenAIRepair(env.OPENAI_API_KEY, env.PIXIE_REPAIR_MODEL ?? "gpt-5.4-mini") : undefined });
-const sandboxProvider = env.PLAID_SANDBOX_ACCESS_TOKEN && env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxProvider({clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET,accessToken:env.PLAID_SANDBOX_ACCESS_TOKEN}) : undefined;
-const plaidLink = env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxLink(db,{clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET},accountSecrets,fetch,sandboxProvider) : undefined;
+const plaidLink = env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxLink(db,{clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET},accountSecrets,fetch) : undefined;
 if(plaidLink && env.TYPESAFE_API_KEY) plaidLink.classifier = new JevTaskClassifier(env.TYPESAFE_API_KEY);
 const { app, shutdown } = buildApp({
   notteHandoff:env.NOTTE_API_KEY && env.PIXIE_SECRET_ENCRYPTION_KEY ? new NotteHandoff({db,baseUrl:publicBaseUrl,browser:new NotteBrowser(env.NOTTE_API_KEY),secretEncryptionKey:env.PIXIE_SECRET_ENCRYPTION_KEY}) : undefined,

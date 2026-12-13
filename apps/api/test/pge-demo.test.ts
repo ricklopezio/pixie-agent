@@ -79,6 +79,7 @@ test("smol transfers only worker source and job data, forwards scoped browser ac
     const command: WorkerCommand = { type: "run", runId: "test", accountId: "acct_demo", engine: "scripted", script: [], definition, input: {}, secrets: {}, evidenceDir: directory, deadlineMs: 60_000, cancelOnStdinClose: true };
     const result = await worker.start(command, () => undefined, "wss://session-only").finished;
     assert.equal(result.outcome, "failed");
+    assert.ok(typeof result.machineDurationMs === "number" && result.machineDurationMs >= 0);
     assert.ok(!JSON.stringify(result).includes("private data"));
     assert.equal(calls.at(-1)!.method, "DELETE");
     const uploaded = calls.filter(call => call.method === "PUT").map(call => call.url);

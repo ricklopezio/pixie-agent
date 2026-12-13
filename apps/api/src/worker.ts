@@ -28,6 +28,7 @@ export interface FinishedEvent {
   elapsedMs: number;
   modelCalls: number;
   providerCalls?: number;
+  machineDurationMs?: number;
   actions: number;
 }
 

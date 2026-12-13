@@ -13,6 +13,7 @@ interface Connection { id: string; account_id: string; bank_account_id: string; 
 export class PlaidSandboxLink implements TransactionsProvider {
   readonly mode = "sandbox" as const;
   classifier?: TaskClassifier;
+  private readonly mutations = new Set<string>();
   constructor(private readonly db: DatabaseSync, private readonly credentials: { clientId: string; secret: string }, private readonly secrets: AccountSecrets, private readonly fetcher: typeof fetch = fetch, private readonly fallback?: TransactionsProvider) {
     if (!secrets.encryptionConfigured) throw new Error("Plaid Link requires encrypted access-token storage");
     db.exec(`CREATE TABLE IF NOT EXISTS plaid_link_requests(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,account_id TEXT NOT NULL,key_id TEXT NOT NULL,expires_at TEXT NOT NULL,state TEXT NOT NULL);
@@ -25,7 +26,15 @@ export class PlaidSandboxLink implements TransactionsProvider {
   }
   private async call(path: string, body: Record<string, unknown>) {
     const response = await this.fetcher(`https://sandbox.plaid.com/${path}`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ client_id: this.credentials.clientId, secret: this.credentials.secret, ...body }) });
-    if (!response.ok) throw new Error("Plaid Sandbox request unavailable");
+    if (!response.ok) {
+      // A prior successful remove may have lost its local acknowledgement. Plaid's explicit
+      // ITEM_NOT_FOUND is proof that the item is already inaccessible, not a transport failure.
+      if (path === "item/remove" && response.status === 400) {
+        const error = await response.json().catch(() => null) as { error_code?: string } | null;
+        if (error?.error_code === "ITEM_NOT_FOUND") return { already_removed: true };
+      }
+      throw new Error("Plaid Sandbox request unavailable");
+    }
     return response.json() as Promise<Record<string, unknown>>;
   }
   async create(principal: Principal, accountId: string) {
@@ -41,8 +50,11 @@ export class PlaidSandboxLink implements TransactionsProvider {
     const request = this.db.prepare("SELECT account_id,expires_at FROM plaid_link_requests WHERE id=? AND tenant_id=? AND key_id=? AND state='pending'").get(input.requestId, principal.tenantId, principal.keyId) as { account_id: string; expires_at: string } | undefined;
     if (!request || Date.parse(request.expires_at) <= Date.now()) throw new Error("Link request expired or unavailable");
     this.account(principal, request.account_id);
+    const mutationKey = `${principal.tenantId}:${request.account_id}`;
+    if (this.mutations.has(mutationKey)) throw new Error("Bank connection is being changed");
+    this.mutations.add(mutationKey);
     const reserved = this.db.prepare("UPDATE plaid_link_requests SET state='exchanging' WHERE id=? AND state='pending'").run(input.requestId);
-    if (!reserved.changes) throw new Error("Link request already used");
+    if (!reserved.changes) { this.mutations.delete(mutationKey); throw new Error("Link request already used"); }
     try {
       const data = z.object({ access_token: z.string().startsWith("access-sandbox-") }).parse(await this.call("item/public_token/exchange", { public_token: input.publicToken }));
       const accounts = z.object({ accounts: z.array(z.object({ account_id: z.string(), name: z.string().max(200), mask: z.string().nullable(), subtype: z.string().nullable() })) }).parse(await this.call("accounts/get", { access_token: data.access_token }));
@@ -64,6 +76,30 @@ export class PlaidSandboxLink implements TransactionsProvider {
       this.db.prepare("UPDATE plaid_link_requests SET state='complete' WHERE id=?").run(input.requestId);
       return { connected: true, accountId: request.account_id, mode: this.mode, synthetic: true, demoTransactionsSeeded: false, demoTransactionSeedRequestAccepted: Boolean(input.seedDemo), demoTransactionsStatus: input.seedDemo ? "pending" : "not_requested", accounts: [{ id: account.account_id, name: account.name, mask: account.mask, subtype: account.subtype }] };
     } catch { this.db.prepare("UPDATE plaid_link_requests SET state='failed' WHERE id=?").run(input.requestId); throw new Error("Sandbox connection could not be completed; start a new Link request"); }
+    finally { this.mutations.delete(mutationKey); }
+  }
+  async disconnect(principal: Principal, accountId: string, confirmed: boolean) {
+    if (principal.role !== "owner" || confirmed !== true) throw new Error("Owner confirmation required");
+    this.account(principal, accountId);
+    const mutationKey = `${principal.tenantId}:${accountId}`;
+    if (this.mutations.has(mutationKey)) throw new Error("Bank connection is being changed");
+    this.mutations.add(mutationKey);
+    try {
+      const token = this.secrets.loadService(principal.tenantId, accountId, "plaid-sandbox");
+      const connection = this.db.prepare("SELECT id FROM plaid_connections WHERE tenant_id=? AND account_id=?").get(principal.tenantId, accountId) as { id: string } | undefined;
+      if (connection && !token) throw new Error("Stored bank connection cannot be revoked");
+      // Only successful provider revocation permits local cleanup. Failure leaves the connection visible.
+      if (token) await this.call("item/remove", { access_token: token });
+      if (this.secrets.loadService(principal.tenantId, accountId, "plaid-sandbox") !== token) throw new Error("Bank connection changed during revocation");
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        this.db.prepare("DELETE FROM plaid_connections WHERE tenant_id=? AND account_id=?").run(principal.tenantId, accountId);
+        this.db.prepare("DELETE FROM service_secrets WHERE tenant_id=? AND account_id=? AND namespace='plaid-sandbox'").run(principal.tenantId, accountId);
+        this.db.prepare("UPDATE plaid_link_requests SET state='cancelled' WHERE tenant_id=? AND account_id=? AND state IN ('pending','exchanging')").run(principal.tenantId, accountId);
+        this.db.exec("COMMIT");
+      } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+      return { disconnected: true, accountId, mode: this.mode, preservedTasks: true, alreadyDisconnected: !connection && !token };
+    } finally { this.mutations.delete(mutationKey); }
   }
   connections(principal: Principal) {
     return (this.db.prepare("SELECT * FROM plaid_connections WHERE tenant_id=?").all(principal.tenantId) as unknown as Connection[]).filter(row => canAccessAccount(principal, row.account_id)).map(row => ({ accountId: row.account_id, name: row.name, mask: row.mask, subtype: row.subtype, connectedAt: row.connected_at, demoTransactionsStatus: row.seed_requested ? row.seed_verified ? "verified" : "pending" : "not_requested" }));
@@ -99,5 +135,12 @@ export function registerPlaidLinkRoutes(app: FastifyInstance, db: DatabaseSync, 
     if (!body.success) return reply.code(400).send({ error: "Sandbox Link result required" });
     if (!service) return reply.code(503).send({ error: "Plaid Sandbox Link unavailable" });
     try { return await service.exchange(req.principal, body.data); } catch { return reply.code(400).send({ error: "Sandbox Link exchange failed; start a new connection" }); }
+  });
+  app.post("/v1/finance/plaid/disconnect", { preHandler: requireRole(db, "owner") }, async (req, reply) => {
+    const body = z.object({ accountId: z.string().min(1).max(200), confirmed: z.literal(true) }).strict().safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Confirm the bank account to disconnect" });
+    if (!service) return reply.code(503).send({ error: "Plaid Sandbox connection management unavailable" });
+    try { return await service.disconnect(req.principal, body.data.accountId, body.data.confirmed); }
+    catch (error) { return reply.code(error instanceof Error && error.message === "Account unavailable" ? 404 : 502).send({ error: "Bank connection could not be revoked. Its local connection has not been reported as removed." }); }
   });
 }

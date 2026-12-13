@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { OLD_PAYMENT_LABEL, PAYMENT_LABEL } from "./pge-payment-definition.js";
-export interface RepairPlanner { model: string; propose(labels: string[]): Promise<{buttonLabel: string; reason: string}> }
+export interface RepairPlanner { model: string; propose(labels: string[]): Promise<{buttonLabel: string; reason: string;usage?:Record<string,number>}> }
 export class OpenAIRepair implements RepairPlanner {
   constructor(private readonly key: string, readonly model = "gpt-5.4-mini", private readonly fetcher: typeof fetch = fetch) {}
   async propose(labels: string[]) {

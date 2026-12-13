@@ -104,3 +104,72 @@ test("Sandbox exchange refuses implicit multi-account selection", async () => {
     assert.equal(built.db.prepare("SELECT 1 FROM account_secrets WHERE ref='plaidSandboxAccessToken'").get(), undefined);
   } finally { await built.shutdown(); built.db.close(); }
 });
+
+test("owner disconnect calls provider revocation before removing scoped secrets and preserves tasks", async () => {
+  const built = await testApp();
+  const owner = { ...principal, role: "owner" as const };
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const secrets = new AccountSecrets(built.db, "d".repeat(64), true);
+  const service = new PlaidSandboxLink(built.db, { clientId: "test", secret: "test" }, secrets, async (url, init) => {
+    const path = new URL(String(url)).pathname; const body = JSON.parse(String(init?.body)); calls.push({ path, body });
+    const data = path === "/link/token/create" ? { link_token: "link-sandbox-test", expiration: new Date(Date.now() + 3600000).toISOString() }
+      : path === "/item/public_token/exchange" ? { access_token: "access-sandbox-revoke" }
+      : path === "/accounts/get" ? { accounts: [{ account_id: "bank-test", name: "Test", mask: "0000", subtype: "checking" }] }
+      : { request_id: "removed-test" };
+    return new Response(JSON.stringify(data));
+  });
+  try {
+    const link = await service.create(owner, "acct_demo");
+    await service.exchange(owner, { requestId: link.requestId, publicToken: "public-sandbox-test" });
+    const { initializePersonalTasks } = await import("../src/personal-tasks.js"); initializePersonalTasks(built.db);
+    built.db.prepare("INSERT INTO personal_responsibilities VALUES ('preserved-responsibility','tenant_demo','acct_demo','PG&E','USD','Bills','monthly',1,?)").run(new Date().toISOString());
+    built.db.prepare("INSERT INTO personal_tasks VALUES ('preserved-task','tenant_demo','preserved-responsibility','2026-12','Check bill','next_action','[]',?)").run(new Date().toISOString());
+    secrets.storeService(owner.tenantId, "acct_demo", "unrelated-service", "keep-this");
+    const pending = await service.create(owner, "acct_demo");
+    await assert.rejects(service.disconnect(principal, "acct_demo", true));
+    await assert.rejects(service.disconnect(owner, "acct_demo", false));
+    await assert.rejects(service.disconnect({ ...owner, tenantId: "tenant_other" }, "acct_demo", true));
+    await assert.rejects(service.disconnect({ ...owner, accountIds: [] }, "acct_demo", true));
+    assert.equal(calls.filter(call => call.path === "/item/remove").length, 0);
+    const result = await service.disconnect(owner, "acct_demo", true);
+    assert.equal(result.disconnected, true); assert.equal(result.preservedTasks, true);
+    assert.equal(calls.filter(call => call.path === "/item/remove").length, 1);
+    assert.equal(calls.at(-1)!.body.access_token, "access-sandbox-revoke");
+    assert.equal(service.connections(owner).length, 0);
+    assert.equal(secrets.loadService(owner.tenantId, "acct_demo", "plaid-sandbox"), undefined);
+    assert.equal(secrets.loadService(owner.tenantId, "acct_demo", "unrelated-service"), "keep-this");
+    assert.ok(built.db.prepare("SELECT 1 FROM personal_tasks WHERE id='preserved-task'").get());
+    await assert.rejects(service.exchange(owner, { requestId: pending.requestId, publicToken: "public-sandbox-replay" }));
+    assert.equal((await service.disconnect(owner, "acct_demo", true)).alreadyDisconnected, true);
+    assert.equal(calls.filter(call => call.path === "/item/remove").length, 1);
+  } finally { await built.shutdown(); built.db.close(); }
+});
+
+test("failed Plaid revocation retains local connection and encrypted token and can be retried", async () => {
+  const built = await testApp(); const owner = { ...principal, role: "owner" as const }; let fail = true;
+  const secrets = new AccountSecrets(built.db, "e".repeat(64), true);
+  const service = new PlaidSandboxLink(built.db, { clientId: "test", secret: "test" }, secrets, async url => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/item/remove") return new Response(JSON.stringify(fail ? { error_code: "API_ERROR" } : { error_code: "ITEM_NOT_FOUND" }), { status: fail ? 500 : 400 });
+    const data = path === "/link/token/create" ? { link_token: "link-sandbox-test", expiration: new Date(Date.now() + 3600000).toISOString() }
+      : path === "/item/public_token/exchange" ? { access_token: "access-sandbox-retry" }
+      : { accounts: [{ account_id: "bank-test", name: "Test", mask: "0000", subtype: "checking" }] };
+    return new Response(JSON.stringify(data));
+  });
+  try {
+    const link = await service.create(owner, "acct_demo"); await service.exchange(owner, { requestId: link.requestId, publicToken: "public-sandbox-test" });
+    await assert.rejects(service.disconnect(owner, "acct_demo", true));
+    assert.equal(service.connections(owner).length, 1);
+    assert.equal(secrets.loadService(owner.tenantId, "acct_demo", "plaid-sandbox"), "access-sandbox-retry");
+    fail = false; assert.equal((await service.disconnect(owner, "acct_demo", true)).disconnected, true);
+  } finally { await built.shutdown(); built.db.close(); }
+});
+
+test("disconnect endpoint requires an owner and explicit confirmation", async () => {
+  const built = await testApp(); const app = Fastify(); registerPlaidLinkRoutes(app, built.db);
+  const { createApiKey } = await import("../src/auth.js"); createApiKey(built.db, "tenant_demo", "Disconnect owner", "owner", "test-disconnect-owner");
+  try {
+    for (const key of [TOKENS.client, TOKENS.developer]) assert.equal((await app.inject({ method: "POST", url: "/v1/finance/plaid/disconnect", headers: { authorization: `Bearer ${key}` }, payload: { accountId: "acct_demo", confirmed: true } })).statusCode, 403);
+    assert.equal((await app.inject({ method: "POST", url: "/v1/finance/plaid/disconnect", headers: { authorization: "Bearer test-disconnect-owner" }, payload: { accountId: "acct_demo" } })).statusCode, 400);
+  } finally { await app.close(); await built.shutdown(); built.db.close(); }
+});
