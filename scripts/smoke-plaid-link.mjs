@@ -35,7 +35,7 @@ for (let attempt = 0; attempt < 120; attempt++) {
   await new Promise(resolve => setTimeout(resolve, 2000));
 }
 assert.equal(discovery?.mode, 'sandbox'); assert.equal(bills?.length, 3, 'Seeded monthly bills not available');
-assert.ok(bills.some(bill => bill.merchant === 'AT&T')); assert.ok(bills.some(bill => bill.merchant === 'Netflix')); 
+assert.ok(bills.some(bill => bill.merchant === 'AT&T')); assert.ok(bills.some(bill => bill.merchant === 'Netflix'));
 const utility = bills.find(bill => /^(PG&E|Pacific Gas and Electric(?: Company)?)$/i.test(bill.merchant));
 assert.equal(utility.evidence.length, 3); assert.equal(utility.listSuggestion.source, 'jev'); assert.equal(utility.listSuggestion.list, 'Bills');
 const tracked = await api('/v1/finance/track', { accountId, merchant: utility.merchant, confirmed: true });
