@@ -43,3 +43,9 @@ Run `node scripts/upload-release.mjs`, then `node scripts/update-personal-render
 - The actual Browserbase → worker → verification → publication → REST result flow passed locally using the public Hacker News website. It uses scripted browser decisions, not a claim of model self-improvement.
 - A hosted smoke attempt found project-global Browserbase context-name collisions between installations. New context names include an installation label and unique suffix; persisted context IDs remain stable. A regression test protects this.
 - Real PG&E authentication/payment, Reducto extraction, Notte/smol/traceroot adapters, and a phone-client connection are not yet validated.
+
+### Hosted acceptance result
+
+The hosted Browserbase → Python worker → independent verification → publication → client REST result flow passed using Pixie's own public Studio sign-in heading. This is an infrastructure smoke operation, not a merchant/payment demonstration. Hacker News rate limiting was captured as `needs_review`; its verification checks were retained, not weakened.
+
+Hosted bill discovery, consented task tracking, MCP retrieval, and private file upload/download passed after redeployment. The task and file IDs matched the pre-deploy baseline.
