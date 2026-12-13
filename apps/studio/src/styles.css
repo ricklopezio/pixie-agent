@@ -467,3 +467,5 @@ tr.selected td { background:#edf5e4; }
 .usage-estimate-marker { display:inline-block; margin-left:5px; padding:1px 5px; border:1px solid #e2e8d9; border-radius:4px; color:#8a977d; font-size:8px; font-weight:400; vertical-align:middle; }
 .usage-sidebar-heading .usage-estimate-marker { margin-left:auto; margin-right:7px; }
 .usage-coverage-note { font-size:12px; line-height:1.8; max-width:800px; }
+
+.assistant-brand-logo { width: 24px; height: 24px; object-fit: contain; flex-shrink: 0; }
