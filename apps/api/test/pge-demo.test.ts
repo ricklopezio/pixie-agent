@@ -49,7 +49,14 @@ test("partner runs persist, reject cross-tenant/scoped access, and stop the brow
       assert.equal(service.get({ ...principal, tenantId: "tenant_other" }, run.id), null);
       assert.equal(service.get({ ...principal, accountIds: [] }, run.id), null);
     }
-    assert.equal(stopped, 2);
+    const exportFailure = new PgeDemo({ db: built.db, baseUrl: "https://pixie.example", evidenceRoot: directory, browser: { acquire: async () => ({ cdpUrl: "wss://private-session", stop: async () => { stopped++; } }) }, worker, tracing: { configured: true, start: () => undefined, flush: async () => { throw new Error("ingest rejected"); } } });
+    const failedTrace = exportFailure.start(principal, "acct_demo", "unpaid");
+    let traceResult;
+    for (let i = 0; i < 30; i++) { traceResult = exportFailure.get(principal, failedTrace.id) as { state: string; result: { verified: boolean; error: string } }; if (traceResult.state !== "running") break; await new Promise(resolve => setTimeout(resolve, 5)); }
+    assert.equal(traceResult!.state, "needs_review");
+    assert.equal(traceResult!.result.verified, true);
+    assert.match(traceResult!.result.error, /Trace export/);
+    assert.equal(stopped, 3);
     assert.throws(() => service.start({ ...principal, accountIds: [] }, "acct_demo", "unpaid"));
   } finally { await built.shutdown(); built.db.close(); await rm(directory, { recursive: true, force: true }); }
 });

@@ -16,7 +16,7 @@ const labels = ["Amount due", "Due date", "Autopay", "Payment status"];
 export function pgeFixture(scenario: Scenario) {
   const rows = [["Amount due", "$192.18"], ["Due date", "2026-12-20"], ["Autopay", scenario === "autopay" ? "Enabled" : "Disabled"], ["Payment status", scenario === "scheduled" ? "Scheduled" : "Not scheduled"]];
   if (scenario === "incomplete") rows.pop();
-  return `<!doctype html><html><head><title>Pixie synthetic PG&amp;E fixture</title></head><body><h1>SYNTHETIC PG&amp;E demo · no real account</h1><main>${rows.map(([label, value]) => `<div class="bill-row"><span class="label">${label}</span><span class="value">${value}</span></div>`).join("")}<p>No payment controls exist on this fixture.</p></main></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px system-ui,sans-serif;max-width:700px;margin:48px auto;padding:24px;color:#18302a;background:#f4f8f6}h1{font-size:24px}main{background:white;border:1px solid #d2dfd9;border-radius:16px;padding:24px}.bill-row{display:flex;justify-content:space-between;gap:32px;padding:16px 0;border-bottom:1px solid #edf1ef}.value{font-weight:600}p{color:#546b61}</style><title>Pixie synthetic PG&amp;E fixture</title></head><body><h1>SYNTHETIC PG&amp;E demo · no real account</h1><main>${rows.map(([label, value]) => `<div class="bill-row"><span class="label">${label}</span><span class="value">${value}</span></div>`).join("")}<p>No payment controls exist on this fixture.</p></main></body></html>`;
 }
 export function pgeDefinition(base: string, scenario: Scenario): AutomationDefinition {
   const origin = new URL(base).origin;
