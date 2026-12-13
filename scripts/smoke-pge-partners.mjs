@@ -27,6 +27,9 @@ for (const scenario of ['incomplete', 'unpaid', 'autopay', 'scheduled']) {
   assert.equal(result.state, scenario === 'incomplete' ? 'needs_review' : 'completed');
   assert.equal(result.result.paymentInitiated, false);
   assert.ok(result.trace_id);
+  assert.ok(result.events.some(event => event.type === 'trace_export' && event.accepted === true));
+  assert.ok(result.events.some(event => event.type === 'verification' && event.accepted === (scenario !== 'incomplete')));
+  if (scenario !== 'incomplete') assert.equal(result.result.verified, true);
   if (scenario === 'autopay') assert.match(result.result.nextAction, /Autopay/);
   if (scenario === 'scheduled') assert.match(result.result.nextAction, /do not submit another/);
   reports.push({ id: run.id, scenario, state: result.state, traceId: result.trace_id, verificationEvents: result.events.filter(event => event.type === 'verification').map(event => ({ accepted: event.accepted })) });

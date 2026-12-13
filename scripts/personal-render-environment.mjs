@@ -5,7 +5,7 @@ export function personalRenderEnvironment(env) {
     'GATEWAY_OWNER_TOKEN','GATEWAY_DEV_TOKEN','GATEWAY_CLIENT_TOKEN','GATEWAY_OTHER_CLIENT_TOKEN'];
   for (const key of required) if (!env[key]) throw new Error(`Missing ${key}`);
   const values = Object.fromEntries(required.map(key => [key, env[key]]));
-  for (const key of ['TYPESAFE_API_KEY','JEV_API_KEY','FIREWORKS_API_KEY','REDUCTO_API_KEY',
+  for (const key of ['OPENAI_API_KEY','TYPESAFE_API_KEY','JEV_API_KEY','FIREWORKS_API_KEY','REDUCTO_API_KEY',
     'NOTTE_API_KEY','SMOL_CLOUD_TOKEN','TRACEROOT_API_KEY','TRACEROOT_HOST_URL',
     'SUPABASE_SECRET_KEY','PLAID_CLIENT_ID','PLAID_SANDBOX_SECRET','PLAID_SANDBOX_ACCESS_TOKEN']) {
     if (env[key]) values[key] = env[key];
