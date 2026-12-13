@@ -1,3 +1,4 @@
+import { registerPgeDemo, type PgeDemo } from "./pge-demo.js";
 import { registerFileRoutes, type PrivateFiles } from "./files.js";
 import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
 import { AccountSecrets } from "./account-secrets.js";
@@ -17,6 +18,7 @@ import { reconcilePublicationActivations } from "./publication.js";
 
 export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   db: DatabaseSync;
+  pgeDemo?: PgeDemo;
   endpointExecution?: PostgresRuns;
   browserProviders?: Partial<Record<"local" | "browserbase", BrowserProvider>>;
   browserbaseProvider?: BrowserbaseProvider;
@@ -98,13 +100,15 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
     studioBaseUrl: options.studioBaseUrl,
     sendEvidenceFile: studio.sendEvidenceFile
   });
+  registerPgeDemo(app, options.db, options.pgeDemo);
   registerFinanceRoutes(app, options.db, options.transactionsProvider);
   registerFileRoutes(app, options.db, options.privateFiles);
-  registerMcpRoute(app, { transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
+  registerMcpRoute(app, { pgeDemo: options.pgeDemo, transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
   return {
     app,
     runs,
     shutdown: async () => {
+      await options.pgeDemo?.close();
       await studio.stopAllRecordings();
       try {
         await options.browserbaseProvider?.sweepOrphans();

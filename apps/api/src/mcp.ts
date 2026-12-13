@@ -90,6 +90,18 @@ function createServer(ctx: OperationsContext, principal: Principal) {
     try { return toolResult(await trackBill(ctx.runs.db, ctx.transactionsProvider!, principal, input)); }
     catch { return toolError("Bill could not be tracked. Confirm it appears in discovery and the user agreed."); }
   });
+  if (ctx.pgeDemo) {
+    server.registerTool("pge_partner_status", { description: "Check Notte, smol, and Traceroot configuration for the synthetic PG&E read-only demonstration. No real PG&E account or payment.", inputSchema: {} }, async () => toolResult(ctx.pgeDemo!.status()));
+    server.registerTool("review_pge_demo", { description: "After explicit user confirmation, review a SYNTHETIC PG&E bill through Notte and an isolated smol worker, with Traceroot verification spans. Never pays a bill.", inputSchema: { accountId: z.string().min(1), scenario: z.enum(["unpaid", "autopay", "scheduled", "incomplete"]), confirmed: z.literal(true) } }, async input => {
+      if (!["owner", "developer"].includes(principal.role)) return toolError("Requires developer or owner access");
+      try { return toolResult(ctx.pgeDemo!.start(principal, input.accountId, input.scenario)); }
+      catch { return toolError("Demo unavailable: check integrations, account access, and active runs"); }
+    });
+    server.registerTool("get_pge_demo_run", { description: "Read a persisted synthetic PG&E review and verification result.", inputSchema: { runId: z.string().min(1) } }, async ({runId}) => {
+      const result = ctx.pgeDemo!.get(principal, runId);
+      return result ? toolResult(result) : toolError("Run not found");
+    });
+  }
   return server;
 }
 

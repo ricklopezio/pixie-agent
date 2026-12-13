@@ -6,6 +6,7 @@ export function personalRenderEnvironment(env) {
   for (const key of required) if (!env[key]) throw new Error(`Missing ${key}`);
   const values = Object.fromEntries(required.map(key => [key, env[key]]));
   for (const key of ['TYPESAFE_API_KEY','JEV_API_KEY','FIREWORKS_API_KEY','REDUCTO_API_KEY',
+    'NOTTE_API_KEY','SMOL_CLOUD_TOKEN','TRACEROOT_API_KEY',
     'SUPABASE_SECRET_KEY','PLAID_CLIENT_ID','PLAID_SANDBOX_SECRET','PLAID_SANDBOX_ACCESS_TOKEN']) {
     if (env[key]) values[key] = env[key];
   }

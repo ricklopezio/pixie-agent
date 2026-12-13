@@ -1,3 +1,7 @@
+import { PgeDemo } from "./pge-demo.js";
+import { NotteBrowser } from "./partner-browser.js";
+import { SmolClient, SmolWorker } from "./smol-worker.js";
+import { PartnerTracing } from "./partner-tracing.js";
 import { PrivateFiles } from "./files.js";
 import { PlaidSandboxProvider } from "./plaid-sandbox.js";
 import { validateDeployment } from "./deployment-config.js";
@@ -135,7 +139,13 @@ const postgresWorker = executionStore ? new PostgresWorker({
 }) : undefined;
 let executionService: ReturnType<typeof startPostgresService> | undefined = undefined;
 let stopping = false;
+const pgeTracing = new PartnerTracing(env.TRACEROOT_API_KEY);
+const pgeDemo = new PgeDemo({ db, baseUrl: publicBaseUrl, evidenceRoot: resolve(dataDir, "partner-evidence"),
+  browser: env.NOTTE_API_KEY ? new NotteBrowser(env.NOTTE_API_KEY) : undefined,
+  worker: env.SMOL_CLOUD_TOKEN ? new SmolWorker(new SmolClient(env.SMOL_CLOUD_TOKEN), resolve(root, "workers/jev")) : undefined,
+  tracing: pgeTracing });
 const { app, shutdown } = buildApp({
+  pgeDemo,
   readiness: async () => {
     if (stopping) return false;
     if (executionPool) {
