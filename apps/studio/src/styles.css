@@ -469,3 +469,5 @@ tr.selected td { background:#edf5e4; }
 .usage-coverage-note { font-size:12px; line-height:1.8; max-width:800px; }
 
 .assistant-brand-logo { width: 24px; height: 24px; object-fit: contain; flex-shrink: 0; }
+
+.assistant-invite + .work-split { margin-top: 24px; }
