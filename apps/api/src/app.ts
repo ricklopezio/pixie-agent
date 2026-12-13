@@ -1,3 +1,4 @@
+import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
 import { AccountSecrets } from "./account-secrets.js";
 import type { PostgresRuns } from "./postgres-runs.js";
 import { registerSupabaseAuth, type SupabaseAuthOptions } from "./supabase-auth.js";
@@ -29,6 +30,7 @@ export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   logger?: boolean;
   /** Checks execution dependencies without exposing credentials or error details. */
   readiness?: () => Promise<boolean>;
+  transactionsProvider?: TransactionsProvider;
   supabaseAuth?: SupabaseAuthOptions;
 }
 
@@ -53,7 +55,7 @@ export function bootstrap(db: DatabaseSync, tokens: BootstrapTokens, portalOrigi
 }
 
 export function buildApp(options: AppOptions): { app: FastifyInstance; runs: RunManager; shutdown: () => Promise<void> } {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 1_000_000 });
+  const app = Fastify({ logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false, bodyLimit: 1_000_000 });
   if (options.supabaseAuth) registerSupabaseAuth(app, options.supabaseAuth);
   const accountSecrets = options.accountSecrets ?? new AccountSecrets(options.db);
   const runs = new RunManager({
@@ -94,7 +96,8 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
     studioBaseUrl: options.studioBaseUrl,
     sendEvidenceFile: studio.sendEvidenceFile
   });
-  registerMcpRoute(app, { runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
+  registerFinanceRoutes(app, options.db, options.transactionsProvider);
+  registerMcpRoute(app, { transactionsProvider: options.transactionsProvider, runs, execution: options.endpointExecution, publicBaseUrl: options.publicBaseUrl, studioBaseUrl: options.studioBaseUrl ?? "http://127.0.0.1:5173" });
   return {
     app,
     runs,

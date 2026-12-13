@@ -1,3 +1,5 @@
+import { validateDeployment } from "./deployment-config.js";
+import { MockPlaidProvider } from "./finance.js";
 import { postgresConfig } from './postgres-config.js';
 import { parseClientAccountScopes } from './supabase-auth.js';
 import { AccountSecrets } from "./account-secrets.js";
@@ -23,6 +25,7 @@ import { ScriptRunner, SubprocessRunner } from "./worker.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env = process.env;
+validateDeployment(env);
 env.TYPESAFE_API_KEY ||= env.JEV_API_KEY;
 const port = Number(env.PORT ?? env.GATEWAY_PORT ?? 4180);
 const hosted = env.PIXIE_HOSTED === "1";
@@ -31,12 +34,12 @@ const localToken = (value: string | undefined, fallback: string) => value ?? (ho
 const dataDir = resolve(env.GATEWAY_DATA_DIR ?? resolve(root, "artifacts/gateway"));
 const portalOrigin = env.GATEWAY_PORTAL_ORIGIN ?? "http://127.0.0.1:4174";
 const engine = (env.GATEWAY_ENGINE ?? "live") as "live" | "scripted";
-const publicBaseUrl = env.GATEWAY_PUBLIC_URL ?? `http://127.0.0.1:${port}`;
-const studioBaseUrl = env.GATEWAY_STUDIO_URL ?? "http://127.0.0.1:5173";
+const publicBaseUrl = env.GATEWAY_PUBLIC_URL ?? env.RENDER_EXTERNAL_URL ?? `http://127.0.0.1:${port}`;
+const studioBaseUrl = env.GATEWAY_STUDIO_URL ?? (env.RENDER_EXTERNAL_URL ? publicBaseUrl : "http://127.0.0.1:5173");
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDatabase(resolve(dataDir, "gateway.sqlite"));
-const accountSecrets = new AccountSecrets(db, env.PIXIE_SECRET_ENCRYPTION_KEY || undefined, hosted);
+const accountSecrets = new AccountSecrets(db, env.PIXIE_SECRET_ENCRYPTION_KEY || undefined, hosted || env.PIXIE_DEPLOYMENT_MODE === "hybrid");
 bootstrap(
   db,
   {
@@ -70,7 +73,7 @@ const browsers = new BrowserPool({
   ...(env.GATEWAY_CDP_URL ? { fixedCdpUrl: env.GATEWAY_CDP_URL } : {})
 });
 const localProvider = new LocalBrowserProvider(browsers);
-const browserbaseProvider = new BrowserbaseProvider({ projectId: env.BROWSERBASE_PROJECT_ID, installationId: createHash("sha256").update(dataDir).digest("hex").slice(0, 20) });
+const browserbaseProvider = new BrowserbaseProvider({ projectId: env.BROWSERBASE_PROJECT_ID, installationId: createHash("sha256").update(`${env.RENDER_SERVICE_ID ?? env.PIXIE_INSTALLATION_ID ?? "local"}:${dataDir}`).digest("hex").slice(0, 20) });
 if (env.BROWSERBASE_API_KEY && env.BROWSERBASE_PROJECT_ID) await browserbaseProvider.sweepOrphans();
 
 if (engine === "live" && !env.TYPESAFE_API_KEY) {
@@ -140,6 +143,7 @@ const { app, shutdown } = buildApp({
     return true;
   },
   accountSecrets,
+  transactionsProvider: env.PLAID_PROVIDER === "mock" ? new MockPlaidProvider() : undefined,
   db,
   endpointExecution,
   runner,

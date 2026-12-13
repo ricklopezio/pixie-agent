@@ -1,3 +1,4 @@
+import { discoverBills } from "./finance.js";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -74,6 +75,10 @@ function createServer(ctx: OperationsContext, principal: Principal) {
     const result = ctx.execution ? await ctx.execution.resume(runId, principal.tenantId) : ctx.runs.resume(runId, principal.tenantId);
     return result.ok ? toolResult({runId, state: result.run!.state}) : toolError(result.error!);
   });
+  if (ctx.transactionsProvider) server.registerTool("discover_recurring_bills", {
+    description: "Discover likely recurring bills from SYNTHETIC demo transactions. No bank is connected. Does not create tasks or pay bills. Merchant verification is required for current amounts and due dates.",
+    inputSchema: {}
+  }, async () => toolResult(await discoverBills(ctx.transactionsProvider!, principal)));
   return server;
 }
 

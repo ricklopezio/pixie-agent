@@ -1,6 +1,8 @@
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9.7 /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 && rm -rf /var/lib/apt/lists/*
+ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON=3.12
+RUN uv python install 3.12
 WORKDIR /app
 COPY . .
 ARG VITE_SUPABASE_URL

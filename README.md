@@ -1,4 +1,8 @@
-# Pixie
+# Pixie Personal
+
+**Turn any agent into a personal agent. Dependable personal operations.**
+
+See [the personal-agent rebuild scope and deployment guide](docs/personal-hackathon.md). The inherited framework documentation below describes the existing foundation; planned bill-management features are documented separately.
 
 **Your business processes, callable by your agents.**
 
