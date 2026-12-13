@@ -65,3 +65,7 @@ The established demonstration is one seeded UI regression: skill v1 expects an o
 Retain source run IDs, correlated Traceroot IDs, screenshots, receipt ID, approval audit, code revision and evaluation results privately. Publish only selected sanitized synthetic artifacts. Preserve failure evidence; never improve a score by weakening assertions or changing the input between comparisons.
 
 For the secondary Sleigh the Backlog event, Vercel Board is meaningful coordination work, but eligibility also requires actual Factory involvement and the event's submission/video requirements. A guide mentioning Factory is not evidence that Factory was used. Do not submit, agree to public sharing, or claim eligibility on the owner's behalf without completing the appropriate review.
+
+## Shared routines
+
+Use the routine MCP tools or `/v1/personal/routines` rather than manipulating Studio data directly. Read the latest routine version before updating, archiving, or restoring. Treat deletion as recoverable archive and preserve historical evidence. Client-created routines remain read-only drafts; use the existing protected recording and evaluation flow before publication. Routine edits never grant payment authority or access to stored credentials.

@@ -1,4 +1,5 @@
 import type { PgeDemo } from "./pge-demo.js";
+import { isRoutineArchived } from "./routines.js";
 import type { NotteHandoff } from "./notte-handoff.js";
 import type { TransactionsProvider } from "./finance.js";
 import type { PostgresRuns } from "./postgres-runs.js";
@@ -38,9 +39,15 @@ export interface StartContractOperationParams {
   idempotencyKey?: string | null;
 }
 
+function routineAccountAllowed(db: DatabaseSync, routineId: string, tenantId: string, accountId: string) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='routine_metadata'").get()) return true;
+  const metadata=db.prepare("SELECT account_ids FROM routine_metadata WHERE automation_id=? AND tenant_id=?").get(routineId,tenantId) as {account_ids:string|null}|undefined;
+  return !metadata?.account_ids || (JSON.parse(metadata.account_ids) as string[]).includes(accountId);
+}
+
 export type OperationResponse = { status: number; body: Record<string, unknown> };
 
-export function listOperations(db: DatabaseSync, tenantId: string) {
+export function listOperations(db: DatabaseSync, tenantId: string, principal?: Principal) {
   const automations = listPublishedAutomations(db, tenantId).map(({ row, revisions: publishedRevisions }) => {
     const latest = publishedRevisions.at(-1)!;
     const definition = JSON.parse(latest.definition) as AutomationDefinition;
@@ -66,7 +73,13 @@ export function listOperations(db: DatabaseSync, tenantId: string) {
     outputSchema: operation.outputSchema
   }));
   const versionedAutomations = new Set(contracts.map((operation) => operation.id));
-  return [...contracts, ...automations.filter((automation) => !versionedAutomations.has(automation.id))];
+  return [...contracts, ...automations.filter((automation) => !versionedAutomations.has(automation.id))].filter(operation => {
+    if (isRoutineArchived(db,operation.id,tenantId)) return false;
+    if (!principal?.accountIds || !db.prepare("SELECT 1 FROM sqlite_master WHERE name='routine_metadata'").get()) return true;
+    const metadata=db.prepare("SELECT account_ids FROM routine_metadata WHERE automation_id=? AND tenant_id=?").get(operation.id,tenantId) as {account_ids:string|null}|undefined;
+    if (!metadata) return true;
+    return Boolean(metadata.account_ids && (JSON.parse(metadata.account_ids) as string[]).every(id=>canAccessAccount(principal,id)));
+  });
 }
 
 export function listPublishedAutomations(db: DatabaseSync, tenantId: string) {
@@ -79,6 +92,7 @@ export function listPublishedAutomations(db: DatabaseSync, tenantId: string) {
 export async function startRun(ctx: OperationsContext, principal: Principal, params: StartOperationParams): Promise<OperationResponse> {
   const db = ctx.runs.db;
   const row = published(db, params.automationId, principal.tenantId);
+  if (isRoutineArchived(db, params.automationId, principal.tenantId)) return {status:410,body:{error:"Routine is archived"}};
   if (!row) return { status: 404, body: { error: "no published automation with this id" } };
   const publishedRevisions = revisions(db, row.id);
   const requestedRevision = params.revision === undefined && params.defaultLatestRevision
@@ -95,7 +109,7 @@ export async function startRun(ctx: OperationsContext, principal: Principal, par
   }
   if (typeof accountId !== "string" || !accountId) return { status: 400, body: { error: "'accountId' is required" } };
   const account = db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId);
-  if (!account || !canAccessAccount(principal, accountId)) return { status: 403, body: { error: "account is not available to this key" } };
+  if (!account || !canAccessAccount(principal, accountId) || !routineAccountAllowed(db,row.id,principal.tenantId,accountId)) return { status: 403, body: { error: "account is not available to this key or routine" } };
   const adapter = db.prepare(`SELECT ar.id, ar.operation_version_id, ar.engine, ar.source
     FROM adapter_revisions ar LEFT JOIN publication_bindings b ON b.adapter_revision_id = ar.id
     WHERE ar.automation_id = ? AND ar.automation_revision = ?
@@ -137,6 +151,7 @@ export async function startContractRun(
   }
   const binding = operationBinding(db, principal.tenantId, params.repository, params.method, params.version);
   if (!binding) return { status: 404, body: { error: "repository operation not found" } };
+  if (isRoutineArchived(db, binding.automation_id, principal.tenantId)) return {status:410,body:{error:"Routine is archived"}};
   if (binding.retired) return { status: 410, body: { error: "repository operation is retired" } };
   const definitionRow = db.prepare(`SELECT definition FROM revisions WHERE automation_id = ? AND revision = ?`)
     .get(binding.automation_id, binding.automation_revision) as { definition: string } | undefined;
@@ -146,7 +161,7 @@ export async function startContractRun(
     accountId = principal.accountIds?.[0] ?? (db.prepare(`SELECT id FROM accounts WHERE tenant_id = ? ORDER BY id LIMIT 1`).get(principal.tenantId) as { id: string } | undefined)?.id;
   }
   if (typeof accountId !== "string" || !accountId) return { status: 400, body: { error: "'accountId' is required" } };
-  if (!canAccessAccount(principal, accountId) || !db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId)) {
+  if (!canAccessAccount(principal, accountId) || !routineAccountAllowed(db,binding.automation_id,principal.tenantId,accountId) || !db.prepare(`SELECT id FROM accounts WHERE id = ? AND tenant_id = ?`).get(accountId, principal.tenantId)) {
     return { status: 404, body: { error: "account not found" } };
   }
   const created = await (ctx.execution ?? ctx.runs).create({

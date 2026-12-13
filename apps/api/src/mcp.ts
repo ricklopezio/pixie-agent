@@ -1,6 +1,8 @@
 import { listPersonalTasks, trackBill } from "./personal-tasks.js";
 import { FUNDING_IDS } from "./pge-payment-definition.js";
 import { PersonalWorkspace } from "./personal-workspace.js";
+import { registerRoutineTools } from "./routines.js";
+import { recordMcpToolCall, recordMcpClientSeen } from "./connect-activity.js";
 import { discoverBills } from "./finance.js";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
@@ -19,9 +21,23 @@ function toolError(message: string) {
   return { isError: true, content: [{ type: "text" as const, text: message }] };
 }
 
+const toolCatalog = new Map<string,{name:string;description?:string}>();
+export function mcpToolCatalog(){return [...toolCatalog.values()];}
 function createServer(ctx: OperationsContext, principal: Principal) {
   const server = new McpServer({ name: "pixie-operations", version: "1.0.0" });
+  server.registerTool = new Proxy(server.registerTool, {apply(target,thisArg,args:unknown[]){
+    const [name,config,callback]=args;
+    if(typeof name!=="string" || typeof callback!=="function") return Reflect.apply(target,thisArg,args);
+    const description=config&&typeof config==="object"&&"description" in config&&typeof config.description==="string"?config.description:undefined;
+    toolCatalog.set(name,{name,description});
+    return Reflect.apply(target,thisArg,[name,config,async(...callArgs:unknown[])=>{
+      const started=Date.now();let outcome:"succeeded"|"failed"="failed";
+      try {const result=await Reflect.apply(callback,undefined,callArgs);outcome=result?.isError?"failed":"succeeded";return result;}
+      finally {try{recordMcpToolCall(ctx.runs.db,principal,{toolName:name,clientName:server.server.getClientVersion()?.name,outcome,durationMs:Date.now()-started});}catch{/* Telemetry cannot change the tool's result. */}}
+    }]);
+  }});
   const workspace = new PersonalWorkspace(ctx.runs.db, ctx.pgeDemo);
+  registerRoutineTools(server, {db: ctx.runs.db}, principal);
   server.registerTool("connect_test_bank",{description:"Return the secure owner Studio onboarding link for real Plaid Sandbox Link. Synthetic test banks only. Never ask for bank credentials in chat.",inputSchema:{}},async()=>toolResult({onboardingUrl:`${ctx.publicBaseUrl}/#/inbox`,mode:"sandbox",ownerSignInRequired:true}));
   if(ctx.notteHandoff) {
     server.registerTool("connect_pge_account",{description:"Create an owner-authenticated secure Pixie link for SYNTHETIC PG&E login and interactive Notte takeover. Do not request credentials in chat; this phase accepts demo credentials only.",inputSchema:{accountId:z.string().min(1)}},async({accountId})=>{try{return toolResult(await ctx.notteHandoff!.create(principal,accountId));}catch{return toolError("Account login handoff unavailable");}});
@@ -32,7 +48,7 @@ function createServer(ctx: OperationsContext, principal: Principal) {
   server.registerTool("list_operations", {
     description: "List this tenant's published operations and their input/output JSON schemas.",
     inputSchema: {}
-  }, async () => toolResult(listOperations(ctx.runs.db, principal.tenantId)));
+  }, async () => toolResult(listOperations(ctx.runs.db, principal.tenantId,principal)));
   server.registerTool("invoke", {
     description: "Start a published operation and return a run handle without waiting for completion.",
     inputSchema: {
@@ -135,6 +151,9 @@ const sessions = new Map<string, { server: McpServer; transport: StreamableHTTPS
 
 export function registerMcpRoute(app: FastifyInstance, ctx: OperationsContext) {
   const db = ctx.runs.db;
+  // Registration only: build the available capability catalog before any client connects.
+  const catalogServer=createServer(ctx,{keyId:"catalog",tenantId:"",role:"client",name:"Capability catalog"});
+  void catalogServer.close();
   app.post("/mcp", async (req, reply) => {
     const principal = authenticate(db, req);
     if (!principal) {
@@ -167,6 +186,7 @@ export function registerMcpRoute(app: FastifyInstance, ctx: OperationsContext) {
     }
     reply.hijack();
     await session.transport.handleRequest(req.raw, reply.raw, req.body);
+    try {recordMcpClientSeen(db,principal,{clientName:session.server.server.getClientVersion()?.name});}catch{/* No tool arguments or results are retained. */}
     if (session.transport.sessionId) {
       sessions.set(session.transport.sessionId, session);
     }

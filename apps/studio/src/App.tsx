@@ -1,3 +1,4 @@
+import { ConnectGraph } from "./ConnectGraph";
 import { UsageSidebarCard } from "./UsageSidebarCard";
 import { Usage } from "./Usage";
 import { AgentOperations, PartnerRunInspector } from "./AgentActivity";
@@ -10,7 +11,7 @@ import { hostedAuth, signIn, apiUrl, api, ApiError, getClientToken, getToken, se
 import { AutomationPage } from "./AutomationPage";
 import { RunInspector } from "./RunInspector";
 
-type Route = { page: "home"; view?: "today" | "inbox" | "todos" | "drive"; filter?: string; list?: string } | {page: "agent"; view: "automations" | "runs" | "activity"} | {page: "usage"} | {page: "partner-run"; runId: string} | {page: "skills"} | {page: "settings"} | {page: "connect"; id: string} | { page: "automation"; id: string; tab?: string } | { page: "run"; runId: string } | { page: "connection"; id: string };
+type Route = { page: "home"; view?: "today" | "inbox" | "todos" | "drive"; filter?: string; list?: string } | {page: "agent"; view: "automations" | "runs" | "activity"} | {page: "connect-map"} | {page: "usage"} | {page: "partner-run"; runId: string} | {page: "skills"} | {page: "settings"} | {page: "connect"; id: string} | { page: "automation"; id: string; tab?: string } | { page: "run"; runId: string } | { page: "connection"; id: string };
 
 function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, "").split("?");
@@ -25,6 +26,8 @@ function parseRoute(hash: string): Route {
   if (parts[0] === "agent" && parts[1] === "runs" && parts[2]) return {page: "partner-run", runId: parts[2]};
   if (parts[0] === "agent" && ["automations", "runs", "activity"].includes(parts[1] ?? "")) return {page: "agent", view: parts[1] as "automations" | "runs" | "activity"};
   if (parts[0] === "skills") return {page: "skills"};
+  if (parts[0] === "agents") return {page: "connect-map"};
+  if (parts[0] === "connect" && !parts[1]) return {page: "connect-map"};
   if (parts[0] === "connect" && parts[1]) return {page: "connect", id: parts[1]};
   if (parts[0] === "settings") return {page: "settings"};
   if (parts[0] === "automations" && parts[1]) return { page: "automation", id: parts[1], tab: parts[2] };
@@ -110,7 +113,7 @@ export function App() {
           {me.name} · {me.tenantId}
         </div>
         <p className="sidebar-section">YOUR WORKSPACE</p>
-        {(me.role === "operator" ? [["/", "Operations"]] : [["/today", "Today"], ["/inbox", "Inbox"], ["/todos", "To-dos"], ["/drive", "Drive"]]).map(([path, label]) => <a href={`#${path}`} key={path} className={`item ${route.page === "home" && (route.view ?? "today") === path?.slice(1) ? "active" : ""}`}>{label}</a>)}
+        {(me.role === "operator" ? [["/", "Operations"]] : [["/today", "Today"], ["/inbox", "Inbox"], ["/todos", "To-dos"], ["/drive", "Drive"], ["/agents", "Agents"]]).map(([path, label]) => <a href={`#${path}`} key={path} className={`item ${(route.page === "home" && (route.view ?? "today") === path?.slice(1)) || (route.page === "connect-map" && path === "/agents") ? "active" : ""}`}>{label}</a>)}
         {me.role !== "operator" && <><p className="sidebar-section">YOUR AGENT</p><a href="#/agent/automations" className={`item ${route.page === "agent" && route.view === "automations" || route.page === "skills" || route.page === "automation" ? "active" : ""}`}>Routines</a><a href="#/agent/runs" className={`item ${route.page === "agent" && route.view === "runs" || (route.page === "run" || route.page === "partner-run") ? "active" : ""}`}>Runs</a><a href="#/settings" className={`item ${route.page === "settings" ? "active" : ""}`}>Connections</a><a href="#/agent/activity" className={`item ${route.page === "agent" && route.view === "activity" ? "active" : ""}`}>Activity</a></>}
 
         <div className="sidebar-promise"><span>✦</span><p>One workspace.<br />Your choice of assistant.</p><small>Pixie keeps the task, approval, and checked result together.</small></div>
@@ -128,8 +131,9 @@ export function App() {
           </button>
         </div></div>
       </aside>
-      <main className="main"><div className="workspace-bar"><span>WORKSPACE / {(route.page === "run" || route.page === "partner-run") ? "RUN EVIDENCE" : route.page === "automation" ? "ROUTINE" : (route.page === "home" || route.page === "agent") ? (route.view ?? "today").toUpperCase() : route.page.toUpperCase()}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
+      <main className="main"><div className="workspace-bar"><span>WORKSPACE / {(route.page === "run" || route.page === "partner-run") ? "RUN EVIDENCE" : route.page === "automation" ? "ROUTINE" : route.page === "connect-map" ? "AGENTS" : (route.page === "home" || route.page === "agent") ? (route.view ?? "today").toUpperCase() : route.page.toUpperCase()}</span><a href="https://pixie.so" target="_blank" rel="noreferrer">Pixie framework ↗</a></div>
         {route.page === "home" && (me.role === "operator" ? <OperatorHome /> : <PersonalWorkspace view={route.view ?? "today"} initialFilter={route.filter} initialList={route.list} accounts={accounts} />)}
+        {route.page === "connect-map" && <ConnectGraph />}
         {route.page === "usage" && <Usage canEditBudget={me.role === "owner"} />}
         {route.page === "agent" && me.role !== "operator" && <AgentOperations view={route.view} accounts={accounts} />}
         {route.page === "skills" && me.role !== "operator" && <Home automations={automations} accounts={accounts} refresh={refresh} initialView="Automations" />}
@@ -177,13 +181,13 @@ function Home({ automations, accounts, refresh, initialView = "Automations" }: {
 
   return (
     <>
-      <div className="page-heading"><p className="eyebrow">YOUR AGENT</p><h1>{initialView === "Connections & keys" ? "Connections" : "Routines"}</h1><p className="muted">{initialView === "Connections & keys" ? "Manage account access and the assistants connected to your workspace." : "Teach reusable operations, inspect decisions, test safeguards, and evaluate every result."}</p></div>
+      <div className="page-heading"><p className="eyebrow">YOUR AGENT</p><h1>{workspaceView === "Connections & keys" ? "Connections" : workspaceView === "Runs" ? "Original workflow runs" : "Routines"}</h1><p className="muted">{initialView === "Connections & keys" ? "Manage account access and the assistants connected to your workspace." : "Teach reusable operations, inspect decisions, test safeguards, and evaluate every result."}</p></div>
       {initialView !== "Connections & keys" && <div className="stat-grid">
         <div><span>Routines</span><strong>{automations.length}</strong></div>
         <div><span>Published</span><strong>{automations.filter(a => a.state === "published").length}</strong></div>
         <div><span>Browser accounts</span><strong>{accounts.length}</strong></div>
       </div>}
-      {initialView !== "Connections & keys" && <nav className="tabs view-tabs" aria-label="Workspace views">{["Automations", "Runs", "Connections & keys"].map(v => <button key={v} className={workspaceView === v ? "active" : ""} aria-pressed={workspaceView === v} onClick={() => setWorkspaceView(v)}>{v}</button>)}</nav>}
+      <nav className="tabs view-tabs" aria-label="Workspace views">{["Automations", "Runs", "Connections & keys"].map(v => <button key={v} className={workspaceView === v ? "active" : ""} aria-pressed={workspaceView === v} onClick={() => setWorkspaceView(v)}>{v === "Automations" ? "Routines" : v}</button>)}</nav>
       <section hidden={workspaceView !== "Automations"}>
       <div className="panel">
         <h2>New routine</h2>

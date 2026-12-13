@@ -188,3 +188,24 @@ SQLite, payment ledger, outbox and evidence must share durable storage and a sin
 After a restart, interrupted payment runs require inspection. A posted ledger receipt blocks resubmission even when browser verification or trace export failed. Never retry a potentially posted write merely because a browser run errored. Inspect receipt, authorization and evidence first.
 
 Keep `.env`, databases, browser profiles, screenshots, tokens, and `.pixie/` artifacts out of Git. Private screenshots are authenticated. Browser execution links are short-lived capabilities, never Board content. No production Plaid secret or real PG&E payment should be used for this demo.
+
+## Shared routine management
+
+Studio's Routines screen and MCP use the same versioned automation records. MCP tools are `list_routines`, `get_routine`, `create_routine`, `update_routine`, and `archive_routine` (also restores). REST equivalents live under `/v1/personal/routines`. Mutations require `confirmed: true`; updates and archive/restore require the `version` returned by the last read as `expectedVersion`. Stale edits fail rather than overwrite another client's work.
+
+Client keys can propose read-only drafts with caller-supplied inputs; they cannot bind stored secrets or gain publishing/payment authority. Account-scoped keys cannot create workspace-wide routines. Published updates create a separate draft; publishing remains an explicit reviewed Studio workflow. Archive is recoverable, blocks new invocations, and retains revisions, runs, and receipts. Restoring does not publish a draft.
+
+To connect Factory to the same workspace without copying a key into its configuration, run from your private checkout:
+
+```sh
+droid mcp add --type stdio pixie-personal node "$PWD/scripts/mcp-local-bridge.mjs" https://YOUR-DOMAIN/mcp
+droid mcp list
+```
+
+Both Factory and Codex can manage routine drafts through this bridge. Demonstration recording still takes place in the protected recording/testing editor; CRUD does not automatically watch arbitrary desktop tabs or publish a recorded workflow.
+
+## Agents map
+
+Agents sits below Drive and opens the React Flow map; Connections remains the account/key/API Explorer page. The map uses `/v1/personal/connect`: actual registered MCP tools, metadata-only invocation counts, outcomes, durations, and client-reported names. Telemetry starts when instrumentation is installed; earlier calls are not reconstructed or inferred from provider billing. Only owners see tenant-wide aggregates; other keys see their own activity.
+
+A tested integration can be marked through owner-confirmed `POST /v1/personal/connect/integrations` with `{ "name": "Claude", "confirmed": true }` (also Codex or Factory). This persists workspace-specific setup verification, not proof of current online presence or authenticated application identity. A fresh install starts without verified integrations. Tool arguments, results, account data, and access keys are not recorded by this map. Reconnect an MCP client after restarting the API if its old protocol session expires.

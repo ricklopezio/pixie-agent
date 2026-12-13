@@ -19,6 +19,7 @@ import {
   type AutomationDefinition
 } from "@gateway/definition";
 import { RecordingSession, type LiveInput, type RecordingResult } from "@gateway/recorder";
+import { isRoutineArchived } from "./routines.js";
 import { authenticate, createApiKey, requireRole } from "./auth.js";
 import { now, type AutomationRow, type AutomationState, type RevisionRow, type RunRow } from "./db.js";
 import { openApiDocument } from "./openapi.js";
@@ -130,6 +131,8 @@ export function registerStudioRoutes(app: FastifyInstance, ctx: StudioContext) {
       const principal = authenticate(db, req);
       if (!principal) return reply.code(401).send({ error: "missing or invalid bearer token" });
       const path = req.url.split('?')[0]!;
+      const routineId = path.match(/^\/studio\/automations\/([^/]+)/)?.[1];
+      if (routineId && req.method !== "GET" && isRoutineArchived(db, decodeURIComponent(routineId), principal.tenantId)) return reply.code(409).send({error:"Restore the archived routine before changing or running it"});
       if (principal.role === 'operator') {
         const read = req.method === 'GET' && (/^\/studio\/(me|accounts|automations)$/.test(path) || /^\/studio\/(runs|connections)(\/|$)/.test(path));
         const control = req.method === 'POST' && /^\/studio\/runs\/[^/]+\/(resume|cancel|reconcile)$/.test(path);
