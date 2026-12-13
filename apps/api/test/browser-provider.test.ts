@@ -8,6 +8,18 @@ import { test } from "node:test";
 import { BrowserbaseProvider, type BrowserbaseSession } from "../src/browser-provider.js";
 import { SubprocessRunner, type WorkerCommand, type WorkerEvent } from "../src/worker.js";
 
+test("context creation avoids project-global name collisions across installations and retries", async () => {
+  const names: string[] = [];
+  const provider = new BrowserbaseProvider({ apiKey: "fixture-key", installationId: "personal-installation", fetcher: (async (_url, options) => {
+    names.push(JSON.parse(options!.body as string).name);
+    return new Response(JSON.stringify({ id: `context-${names.length}` }), { status: 201 });
+  }) as typeof fetch });
+  assert.equal(await provider.createContext("pixie-checking-production"), "context-1");
+  assert.equal(await provider.createContext("pixie-checking-production"), "context-2");
+  assert.notEqual(names[0], names[1]);
+  assert.match(names[0]!, /personal-installation/);
+});
+
 async function withFakeBrowserbase(run: (provider: BrowserbaseProvider, state: { sessions: Map<string, BrowserbaseSession>; requests: { method: string; path: string; body: Record<string, unknown> }[] }) => Promise<void>) {
   const sessions = new Map<string, BrowserbaseSession>();
   const contexts = new Set<string>();

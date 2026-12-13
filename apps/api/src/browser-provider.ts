@@ -79,7 +79,9 @@ export class BrowserbaseProvider implements BrowserProvider {
 
   async createContext(name: string): Promise<string> {
     const response = await this.request<{ id: string }>("POST", "/v1/contexts", {
-      name
+      // Provider names are project-global; separate installations may share account IDs.
+      // The returned context ID, persisted by the caller, is the stable identity.
+      name: `${name}-${this.options.installationId ?? "local"}-${randomUUID().slice(0, 8)}`
     });
     if (!response.id) throw new Error("Browserbase returned no context id");
     return response.id;
