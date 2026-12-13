@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { validateDefinition, verifyExtraction } from "@gateway/definition";
 import { assessBill, pgeDefinition, pgeFixture, PgeDemo } from "../src/pge-demo.js";
 import { SmolClient, SmolWorker } from "../src/smol-worker.js";
-import { testApp } from "./helpers.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { TOKENS, testApp } from "./helpers.js";
 import type { Principal } from "../src/auth.js";
 import type { WorkerCommand, WorkerRunner } from "../src/worker.js";
 
@@ -86,4 +88,24 @@ test("smol transfers only worker source and job data, forwards scoped browser ac
     assert.equal(exec.env.BU_CDP_WS, "wss://session-only");
     assert.equal(Object.keys(exec.env).some(key => /TOKEN|KEY|SECRET/.test(key)), false);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test("the MCP client role can explicitly start a scoped demo and read its saved result", async () => {
+  const data = await testApp();
+  const service = new PgeDemo({ db: data.db, baseUrl: "https://pixie.example", evidenceRoot: tmpdir(), browser: { acquire: async () => { throw new Error("offline browser"); } }, worker: { start: () => { throw new Error("offline worker"); } }, tracing: { configured: true, start: () => undefined, flush: async () => undefined } });
+  const server = await testApp({}, { pgeDemo: service });
+  await server.app.listen({port: 0, host: "127.0.0.1"});
+  const client = new Client({name: "pge-client", version: "1"});
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${server.app.listeningOrigin}/mcp`), {requestInit:{headers:{authorization:`Bearer ${TOKENS.client}`}}}));
+    const started = await client.callTool({name:"review_pge_demo",arguments:{accountId:"acct_demo",scenario:"unpaid",confirmed:true}});
+    assert.notEqual(started.isError, true);
+    const handle = JSON.parse((started.content as {text:string}[])[0]!.text);
+    assert.ok(handle.id);
+    const read = await client.callTool({name:"get_pge_demo_run",arguments:{runId:handle.id}});
+    assert.notEqual(read.isError, true);
+    const denied = await client.callTool({name:"review_pge_demo",arguments:{accountId:"acct_other",scenario:"unpaid",confirmed:true}});
+    assert.equal(denied.isError, true);
+  } finally { await client.close(); await server.shutdown(); server.db.close(); await data.shutdown(); data.db.close(); }
 });

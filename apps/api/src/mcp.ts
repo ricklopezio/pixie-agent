@@ -93,7 +93,6 @@ function createServer(ctx: OperationsContext, principal: Principal) {
   if (ctx.pgeDemo) {
     server.registerTool("pge_partner_status", { description: "Check Notte, smol, and Traceroot configuration for the synthetic PG&E read-only demonstration. No real PG&E account or payment.", inputSchema: {} }, async () => toolResult(ctx.pgeDemo!.status()));
     server.registerTool("review_pge_demo", { description: "After explicit user confirmation, review a SYNTHETIC PG&E bill through Notte and an isolated smol worker, with Traceroot verification spans. Never pays a bill.", inputSchema: { accountId: z.string().min(1), scenario: z.enum(["unpaid", "autopay", "scheduled", "incomplete"]), confirmed: z.literal(true) } }, async input => {
-      if (!["owner", "developer"].includes(principal.role)) return toolError("Requires developer or owner access");
       try { return toolResult(ctx.pgeDemo!.start(principal, input.accountId, input.scenario)); }
       catch { return toolError("Demo unavailable: check integrations, account access, and active runs"); }
     });

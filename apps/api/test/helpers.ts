@@ -113,7 +113,7 @@ export class FakeRunner implements WorkerRunner {
   }
 }
 
-export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { privateFiles?: import('../src/files.js').PrivateFiles; transactionsProvider?: import('../src/finance.js').TransactionsProvider; supabaseAuth?: import('../src/supabase-auth.js').SupabaseAuthOptions; readiness?: () => Promise<boolean>; secretEncryptionKey?: string; fireworksApiKey?: string; fireworksEndpoint?: string; endpointExecution?: import('../src/postgres-runs.js').PostgresRuns } = {}) {
+export async function testApp(runnerOptions: FakeRunnerOptions = {}, overrides: { pgeDemo?: import("../src/pge-demo.js").PgeDemo; privateFiles?: import('../src/files.js').PrivateFiles; transactionsProvider?: import('../src/finance.js').TransactionsProvider; supabaseAuth?: import('../src/supabase-auth.js').SupabaseAuthOptions; readiness?: () => Promise<boolean>; secretEncryptionKey?: string; fireworksApiKey?: string; fireworksEndpoint?: string; endpointExecution?: import('../src/postgres-runs.js').PostgresRuns } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gateway-api-test-"));
   const db = openDatabase(":memory:");
   bootstrap(db, TOKENS, PORTAL);

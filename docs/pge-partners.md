@@ -4,7 +4,7 @@ Notte owns the remote browser. A short-lived smol VM receives only the reviewed 
 
 Traceroot receives manual stage spans for browser acquisition, isolated execution, and independent verification, plus synthetic/accepted flags. Automatic instrumentation is disabled. Account values, DOM, screenshots, prompts, credentials, viewer links, and CDP URLs are excluded from spans. A trace export failure leaves the run in review, rather than claiming complete partner acceptance.
 
-Studio includes a synthetic PG&E review panel; REST and MCP expose the same persisted runs. All three integrations must be configured. Missing keys do not silently fall back to Browserbase or a local worker. Run creation is owner/developer only; run results and screenshot evidence enforce tenant and account scope. Browserbase remains the existing general automation path.
+Studio includes a synthetic PG&E review panel; REST and MCP expose the same persisted runs. All three integrations must be configured. Missing keys do not silently fall back to Browserbase or a local worker. REST run creation is owner/developer only; MCP creation uses the existing authenticated client key with explicit confirmation and account scoping; run results and screenshot evidence enforce tenant and account scope. Browserbase remains the existing general automation path.
 
 ## Validation
 
