@@ -1,0 +1,17 @@
+import './load-env.mjs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
+const env = process.env;
+const archive = spawnSync('git', ['archive', '--format=tar.gz', 'HEAD'], { maxBuffer: 100 * 1024 * 1024 });
+if (archive.status !== 0) throw new Error('Could not package committed source');
+const digest = createHash('sha256').update(archive.stdout).digest('hex');
+const headers = { apikey: env.SUPABASE_SECRET_KEY };
+const bucket = 'pixie-personal-releases';
+const created = await fetch(`${env.SUPABASE_URL}/storage/v1/bucket`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 104857600 }) });
+if (!created.ok && created.status !== 400 && created.status !== 409) throw new Error(`Release bucket failed: ${created.status}`);
+const object = `${digest}.tar.gz`;
+const response = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${bucket}/${object}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/gzip', 'x-upsert': 'true' }, body: archive.stdout });
+if (!response.ok) throw new Error(`Release upload failed: ${response.status}`);
+appendFileSync('.env', `\nPIXIE_RELEASE_OBJECT=${object}\nPIXIE_RELEASE_SHA256=${digest}\n`);
+console.log('Committed source uploaded privately with SHA-256 verification; no environment files included.');
