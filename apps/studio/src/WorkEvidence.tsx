@@ -6,7 +6,21 @@ export function WorkEvidence({runId}: {runId: string}) {
   const [run, setRun] = useState<EvidenceRun>();
   const [error, setError] = useState("");
   const [image, setImage] = useState("");
-  useEffect(() => { void api<EvidenceRun>("GET", `/v1/personal/pge/runs/${encodeURIComponent(runId)}`).then(setRun).catch(() => setError("Could not load this run's private evidence.")); }, [runId]);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setRun(undefined); setError(""); setImage("");
+    async function refresh() {
+      try {
+        const value = await api<EvidenceRun>("GET", `/v1/personal/pge/runs/${encodeURIComponent(runId)}`);
+        if (!active) return;
+        setRun(value); setError("");
+        if (value.state === "running") timer = setTimeout(() => void refresh(), 2000);
+      } catch { if (active) setError("Could not load this run's private evidence."); }
+    }
+    void refresh();
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [runId]);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image); }, [image]);
   async function screenshot(ref: string) {
     const response = await fetch(apiUrl(`/v1/personal/pge/runs/${encodeURIComponent(runId)}/evidence/${encodeURIComponent(ref)}`), {headers: {authorization: `Bearer ${getToken()}`}});
