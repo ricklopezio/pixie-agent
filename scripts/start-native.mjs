@@ -1,5 +1,11 @@
-process.env.PATH = `${process.cwd()}/.runtime/bin:${process.env.PATH}`;
-process.env.UV_PYTHON_INSTALL_DIR = `${process.cwd()}/.runtime/python`;
-process.env.UV_PYTHON = '3.12';
+import { readdirSync } from 'node:fs';
+const runtime = `${process.cwd()}/.runtime`;
+const pythonDir = readdirSync(`${runtime}/python`).find(name => name.startsWith('cpython-3.12') && name.includes('linux'));
+if (!pythonDir) throw new Error('Managed Python installation was not found');
+const pythonBin = `${runtime}/python/${pythonDir}/bin`;
+process.env.PATH = `${runtime}/bin:${pythonBin}:${process.env.PATH}`;
+process.env.UV_PYTHON_INSTALL_DIR = `${runtime}/python`;
+process.env.UV_PYTHON = `${pythonBin}/python3.12`;
 process.env.UV_NO_DEV = '1';
+delete process.env.VIRTUAL_ENV;
 await import('./start-runtime.mjs');

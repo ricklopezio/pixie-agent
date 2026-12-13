@@ -10,7 +10,7 @@ async function plaid(path, params) {
   return data;
 }
 let token = env.PLAID_SANDBOX_ACCESS_TOKEN;
-if (!token || env.PLAID_SANDBOX_SCENARIO !== 'personal-bills-v1') {
+if (!token || env.PLAID_SANDBOX_SCENARIO !== 'personal-bills-v2') {
   const transactions = [];
   const asOf = new Date();
   for (let monthsAgo = 3; monthsAgo >= 1; monthsAgo--) {
@@ -21,11 +21,11 @@ if (!token || env.PLAID_SANDBOX_SCENARIO !== 'personal-bills-v1') {
   }
   const today = asOf.toISOString().slice(0,10);
   transactions.push({ description: 'Groceries', date_posted: today, date_transacted: today, amount: 73.21, currency: 'USD' });
-  const config = { seed: 'pixie-personal-bills-v1', override_accounts: [{type:'depository',subtype:'checking',starting_balance:5000,transactions}] };
-  const created = await plaid('/sandbox/public_token/create', { institution_id: 'ins_109508', initial_products: ['transactions'], options: { override_username:'user_custom',override_password:JSON.stringify(config) } });
+  const config = { seed: 'pixie-personal-bills-v2', override_accounts: [{type:'depository',subtype:'checking',starting_balance:5000,transactions}] };
+  const created = await plaid('/sandbox/public_token/create', { institution_id: 'ins_109508', initial_products: ['transactions'], options: { transactions: { days_requested: 180 }, override_username:'user_custom',override_password:JSON.stringify(config) } });
   const exchanged = await plaid('/item/public_token/exchange', { public_token: created.public_token });
   token = exchanged.access_token;
-  appendFileSync('.env', `\nPLAID_SANDBOX_ACCESS_TOKEN=${token}\nPLAID_SANDBOX_SCENARIO=personal-bills-v1\n`);
+  appendFileSync('.env', `\nPLAID_SANDBOX_ACCESS_TOKEN=${token}\nPLAID_SANDBOX_SCENARIO=personal-bills-v2\n`);
   console.log('Created a dedicated Plaid Sandbox scenario with synthetic bills, income, and a one-off purchase. No real bank connected.');
 } else console.log('Reusing the existing Sandbox scenario; no duplicate transactions seeded.');
 const end = new Date(), start = new Date(end); start.setUTCDate(start.getUTCDate()-180);

@@ -41,7 +41,7 @@ export function registerFileRoutes(app: FastifyInstance, db: DatabaseSync, stora
     );
     if (!isFile || !Buffer.isBuffer(bytes)) return reply.code(400).send({ error: "Upload a JPEG, PNG, or PDF file" });
     const query = req.query as { name?: string };
-    const name = typeof query.name === "string" ? query.name.slice(0, 200).replace(/[\x00-\x1f/\\]/g, "_") : "Uploaded document";
+    const name = typeof query.name === "string" ? Array.from(query.name.slice(0, 200)).map(char => char.charCodeAt(0) < 32 || char === "/" || char === "\\" ? "_" : char).join("") : "Uploaded document";
     const id = randomUUID();
     const objectPath = `${req.principal.tenantId}/${id}`;
     try { await storage.upload(objectPath, bytes, type); }
