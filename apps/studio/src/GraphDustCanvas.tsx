@@ -27,8 +27,8 @@ export function GraphDustCanvas({paused}:{paused:boolean}) {
           particle.dx+=(ax*push-particle.dx)*.08;
           particle.dy+=(ay*push-particle.dy)*.08;
         }
-        const alpha=.24+Math.sin(t*3+particle.phase)*.09;
-        context.fillStyle=`rgba(${particle.lime?"157,185,115":"147,161,133"},${alpha})`;
+        const alpha=.42+Math.sin(t*3+particle.phase)*.12;
+        context.fillStyle=`rgba(${particle.lime?"119,157,64":"103,125,82"},${alpha})`;
         context.beginPath();context.arc(x+particle.dx,y+particle.dy,particle.radius,0,Math.PI*2);context.fill();
       }
     }
@@ -40,7 +40,7 @@ export function GraphDustCanvas({paused}:{paused:boolean}) {
       if(dimensions.current.width!==width||dimensions.current.height!==height||!particles.current.length) {
         dimensions.current={width,height};
         const count=Math.min(850,Math.max(180,Math.round(width*height/900)));
-        particles.current=Array.from({length:count},()=>({x:rand(0,width),y:rand(0,height),phase:rand(0,Math.PI*2),speed:rand(.15,.55),radius:rand(.55,1.3),dx:0,dy:0,lime:Math.random()>.5}));
+        particles.current=Array.from({length:count},()=>({x:rand(0,width),y:rand(0,height),phase:rand(0,Math.PI*2),speed:rand(.15,.55),radius:rand(.8,1.7),dx:0,dy:0,lime:Math.random()>.5}));
       }
       render(clock.current);
     }
