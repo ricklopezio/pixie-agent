@@ -613,3 +613,6 @@ tr.selected td { background:#edf5e4; }
 .connect-node-count { background:#111; color:#fff; font-size:13px; font-weight:600; line-height:1.2; padding:4px 8px; border-radius:6px; bottom:8px; }
 
 .connect-map-canvas { height:640px; }
+.routine-branded-name { display:flex; align-items:center; gap:12px; }
+.routine-provider-logo { display:block; width:76px; height:25px; object-fit:contain; flex-shrink:0; }
+.routine-provider-logo.detail { width:112px; height:33px; margin:15px 0 12px; object-position:left center; }
