@@ -21,6 +21,9 @@ class LiveSession:
         from jev_ultrafast.browser import Browser
 
         self.browser = Browser(start_url)
+        # The worker owns this tab. Surface it in the provider's live viewer instead of leaving
+        # observers looking at a blank foreground tab while the real job runs in the background.
+        self.browser.call("Page.bringToFront")
 
     def observe(self, screenshot=False):
         return self.browser.observe(screenshot=screenshot)

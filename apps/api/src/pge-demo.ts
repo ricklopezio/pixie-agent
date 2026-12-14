@@ -86,6 +86,7 @@ export class PgeDemo {
   private readonly active = new Set<string>();
   private readonly pending = new Map<string, Promise<void>>();
   private readonly handles = new Map<string, WorkerHandle>();
+  private readonly browserViewers = new Map<string,string>();
   private closing = false;
   constructor(private readonly options: { db: DatabaseSync; baseUrl: string; evidenceRoot: string; browser?: Pick<NotteBrowser, "acquire">; worker?: WorkerRunner & { readonly liveDecisions?: boolean }; partnerEngine?: PartnerEngine; tracing: Pick<PartnerTracing, "start" | "flush" | "configured">; repairPlanner?: RepairPlanner; boardWork?: BoardWork }) {
     options.db.exec(`CREATE TABLE IF NOT EXISTS pge_partner_runs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, account_id TEXT NOT NULL, scenario TEXT NOT NULL, state TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL, trace_id TEXT)`);
@@ -120,6 +121,12 @@ export class PgeDemo {
     return this.startPayment(principal, task.paymentId);
   }
   async syncBoard() { this.options.boardWork?.importAuditHistory(); await this.options.boardWork?.flush(); }
+  /** Browser capabilities stay ephemeral and owner-only; never included in persisted run events. */
+  viewer(principal:Principal,id:string) {
+    if(principal.role!=='owner'||!this.get(principal,id)||!this.active.has(id))return null;
+    const viewerUrl=this.browserViewers.get(id);
+    return viewerUrl?{viewerUrl,synthetic:true,readOnlyView:true}:null;
+  }
   get(principal: Principal, id: string) {
     const row = this.options.db.prepare("SELECT * FROM pge_partner_runs WHERE id=? AND tenant_id=?").get(id, principal.tenantId) as { account_id: string; result: string | null;scenario: string } | undefined;
     if(!row || !canAccessAccount(principal,row.account_id))return null;
@@ -224,6 +231,7 @@ export class PgeDemo {
         const profile = this.options.db.prepare("SELECT 1 FROM sqlite_master WHERE name='notte_account_profiles'").get()
           ? this.options.db.prepare("SELECT p.profile_id FROM notte_account_profiles p JOIN pge_partner_runs r ON r.tenant_id=p.tenant_id AND r.account_id=p.account_id WHERE r.id=?").get(id) as {profile_id:string}|undefined : undefined;
         this.event(id, { type: "stage", name: "notte.acquire", savedProfileReused:Boolean(profile) }); lease = await this.options.browser!.acquire(profile?.profile_id);
+        if(lease.viewerUrl)this.browserViewers.set(id,lease.viewerUrl);
         sessionStarted = Date.now();
       } finally { browserSpan?.end(); }
       if (this.closing) throw new Error("Service shutting down");
@@ -271,6 +279,7 @@ export class PgeDemo {
       } finally { verificationSpan?.update({ attributes: { "pixie.accepted": state === "completed" } }); verificationSpan?.end(); }
     } catch { state = "needs_review"; result = plan ? {error: "Payment execution was not verified. Check the saved receipt before any retry.", synthetic: true, realPaymentInitiated: false, simulatedPaymentPosted: Boolean(this.payments.receipt(plan.intentId)), receipt: this.payments.receipt(plan.intentId) ?? null} : { error: "Bill review was not verified. No action taken.", synthetic: true, paymentInitiated: false }; }
     finally {
+      this.browserViewers.delete(id);
       try { await lease?.stop(); if (lease && sessionStarted !== undefined) this.event(id,{type:"provider_usage",provider:"notte",usage:{sessionDurationMs:Date.now()-sessionStarted,sessionStopped:1}}); } catch { state = "needs_review"; result = { ...(result as Record<string, unknown>), error: "Browser cleanup could not be confirmed", cleanupVerified: false }; }
       trace?.update({ attributes: { "pixie.accepted": state === "completed", "pixie.synthetic": true } }); trace?.end();
       try { await this.options.tracing.flush(); this.event(id, { type: "trace_export", accepted: true }); } catch { state = "needs_review"; this.event(id, { type: "trace_export", accepted: false }); result = { ...(result as Record<string, unknown>), error: "Trace export could not be confirmed", paymentInitiated: false }; }
@@ -294,6 +303,11 @@ export function registerPgeDemo(app: FastifyInstance, db: DatabaseSync, service?
   });
   app.get("/v1/personal/pge/integrations", { preHandler: requireRole(db, "any") }, async () => service?.status() ?? { notte: false, smol: false, traceroot: false, paymentEnabled: false });
   app.get("/v1/personal/pge/runs", { preHandler: requireRole(db, "any") }, async req => ({ runs: service?.list(req.principal) ?? [] }));
+  app.get<{Params:{id:string}}>("/v1/personal/pge/runs/:id/viewer",{preHandler:requireRole(db,"owner")},async(req,reply)=>{
+    reply.header('cache-control','no-store').header('referrer-policy','no-referrer');
+    const viewer=service?.viewer(req.principal,req.params.id);
+    return viewer??reply.code(404).send({error:'No active browser viewer for this run'});
+  });
   app.post("/v1/personal/pge/runs", { preHandler: requireRole(db, "developer") }, async (req, reply) => {
     const parsed = z.object({ accountId: z.string().min(1), scenario: z.enum(scenarios), confirmed: z.literal(true) }).strict().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Confirm the synthetic read-only demo and select an account/scenario" });

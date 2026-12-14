@@ -1,3 +1,4 @@
+import {registerRealPgeManualRoutes,type RealPgeManualBrowser} from './real-pge-manual.js';
 import { registerPgeDemo, type PgeDemo } from "./pge-demo.js";
 import { registerFileRoutes, type PrivateFiles } from "./files.js";
 import { registerFinanceRoutes, type TransactionsProvider } from "./finance.js";
@@ -43,6 +44,7 @@ export interface AppOptions extends Omit<RunManagerOptions, "db"> {
   transactionsProvider?: TransactionsProvider;
   plaidLink?: PlaidSandboxLink;
   notteHandoff?: NotteHandoff;
+  manualPge?: RealPgeManualBrowser;
   privateFiles?: PrivateFiles;
   supabaseAuth?: SupabaseAuthOptions;
 }
@@ -112,6 +114,7 @@ export function buildApp(options: AppOptions): { app: FastifyInstance; runs: Run
   registerPgeDemo(app, options.db, options.pgeDemo);
   registerFinanceRoutes(app, options.db, options.transactionsProvider);
   if(options.plaidLink) registerPlaidLinkRoutes(app,options.db,options.plaidLink);
+  if(options.manualPge)registerRealPgeManualRoutes(app,options.db,options.manualPge);
   if(options.notteHandoff) {registerNotteHandoffRoutes(app,options.db,options.notteHandoff);app.addHook("onClose",async()=>options.notteHandoff!.close());}
   const workspace = new PersonalWorkspace(options.db, options.pgeDemo);
   registerWorkspace(app, options.db, workspace);

@@ -1,3 +1,4 @@
+import { RealPgeManualBrowser } from './real-pge-manual.js';
 import { BoardWork } from "./board-work.js";
 import { OpenAIRepair } from "./pge-repair.js";
 import { FactoryRepair } from "./factory-repair.js";
@@ -163,6 +164,7 @@ const pgeDemo = new PgeDemo({ db, baseUrl: publicBaseUrl, evidenceRoot: resolve(
 const plaidLink = env.PLAID_CLIENT_ID && env.PLAID_SANDBOX_SECRET ? new PlaidSandboxLink(db,{clientId:env.PLAID_CLIENT_ID,secret:env.PLAID_SANDBOX_SECRET},accountSecrets,fetch) : undefined;
 if(plaidLink && env.TYPESAFE_API_KEY) plaidLink.classifier = new JevTaskClassifier(env.TYPESAFE_API_KEY);
 const { app, shutdown } = buildApp({
+  manualPge:env.NOTTE_API_KEY?new RealPgeManualBrowser({db,browser:new NotteBrowser(env.NOTTE_API_KEY)}):undefined,
   notteHandoff:env.NOTTE_API_KEY && env.PIXIE_SECRET_ENCRYPTION_KEY ? new NotteHandoff({db,baseUrl:publicBaseUrl,browser:new NotteBrowser(env.NOTTE_API_KEY),secretEncryptionKey:env.PIXIE_SECRET_ENCRYPTION_KEY}) : undefined,
   plaidLink,
   pgeDemo,

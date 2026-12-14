@@ -1,3 +1,4 @@
+import {ManualPgeLogin} from './ManualPgeLogin';
 import { ConnectGraph } from "./ConnectGraph";
 import { UsageSidebarCard } from "./UsageSidebarCard";
 import { Usage } from "./Usage";
@@ -137,7 +138,7 @@ export function App() {
         {route.page === "usage" && <Usage canEditBudget={me.role === "owner"} />}
         {route.page === "agent" && me.role !== "operator" && <AgentOperations view={route.view} accounts={accounts} />}
         {route.page === "skills" && me.role !== "operator" && <Home automations={automations} accounts={accounts} refresh={refresh} initialView="Automations" />}
-        {route.page === "settings" && me.role !== "operator" && <><Home automations={automations} accounts={accounts} refresh={refresh} initialView="Connections & keys" />{me.role === "owner" && <AccessKeys />}</>}
+        {route.page === "settings" && me.role !== "operator" && <>{me.role === "owner" && <ManualPgeLogin accounts={accounts}/>}<Home automations={automations} accounts={accounts} refresh={refresh} initialView="Connections & keys" />{me.role === "owner" && <AccessKeys />}</>}
         {route.page === "automation" && me.role === "operator" && <p>Open Operations to inspect runs. Workflow authoring requires developer access.</p>}
         {route.page === "automation" && me.role !== "operator" && <AutomationPage id={route.id} tab={route.tab} accounts={accounts} publicApiUrl={me.publicApiUrl} onChanged={refresh} />}
         {route.page === "partner-run" && <PartnerRunInspector runId={route.runId} />}
